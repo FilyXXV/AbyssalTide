@@ -1,0 +1,32 @@
+[project]
+name = "abyssal-tide"
+version = "0.1.0"
+description = "Abyssal Tide - videogioco 3D su un pianeta oceanico - Sprint 1"
+requires-python = ">=3.10"
+dependencies = ["ursina>=7.0"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-cov>=5"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.coverage.run]
+source = ["abyssal_tide"]
+# Grafica e interfaccia (Ursina) si verificano a mano e con gli screenshot:
+# la copertura misura la logica, come nella versione web.
+omit = [
+    "abyssal_tide/infrastructure/render/*",
+    "abyssal_tide/infrastructure/input/keyboard_input.py",
+    "abyssal_tide/infrastructure/screen.py",
+    "abyssal_tide/presentation/*",
+    "abyssal_tide/app.py",
+    "abyssal_tide/__main__.py",
+]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
+exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "\\.\\.\\."]

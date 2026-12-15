@@ -1,0 +1,5 @@
+# Gioco
+ursina>=8.3,<9        # motore 3D (porta con sé Panda3D)
+# Test
+pytest>=8
+pytest-cov>=5

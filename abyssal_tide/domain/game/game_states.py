@@ -1,9 +1,9 @@
-"""Stati del gioco (pattern State), come nel diagramma degli stati dello Sprint 1.
+"""Stati del gioco (pattern State), come nel diagramma docs/uml/game-states.puml.
 
 TITLE     schermata iniziale
-PLAYING   si gioca: il sottomarino si muove e l'ossigeno cambia
+PLAYING   fase esterna: si guida, si esplora, si raccoglie
 PAUSED    tutto fermo
-RUN_OVER  l'ossigeno è finito: partita finita
+RUN_OVER  lo scafo ha ceduto o l'ossigeno è finito: partita finita
 """
 from ...core.state_machine import SimpleState, State
 
@@ -20,8 +20,9 @@ GAME_TRANSITIONS = {
 }
 
 
+# Lo stato "attivo" chiede alla sessione di simulare il mondo.
+
 class PlayingState(State):
-    """L'unico stato "attivo": chiede alla sessione di far avanzare il mondo."""
     name = PLAYING
 
     def update(self, session, dt):

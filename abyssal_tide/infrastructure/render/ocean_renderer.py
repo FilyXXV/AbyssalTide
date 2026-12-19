@@ -1,8 +1,7 @@
-"""Adapter di presentazione 3D (livello Infrastructure): l'oceano dello Sprint 1.
+"""Adapter di presentazione 3D della fase esterna (livello Infrastructure).
 
 Legge lo stato della GameSession e lo traduce in una scena 3D: cielo, superficie del mare,
-fondale, neve marina e il sottomarino con il suo faro anteriore. I modelli 3D arrivano
-dalle Factory (``models.py`` e ``meshes.py``).
+fondale con le rovine della colonia, il Faro e il sottomarino.
 """
 import math
 import random
@@ -10,16 +9,17 @@ import random
 from panda3d.core import Fog, PerspectiveLens, Spotlight
 
 from ...domain.math.vec3 import clamp
-from .meshes import create_marine_snow, create_seabed, create_water_surface
+from .meshes import (
+    create_beacon, create_colony_ruins, create_marine_snow,
+    create_seabed, create_water_surface,
+)
 from .models import create_submarine
-from .shading import enable_lighting, set_fog
 from .sky_view import SkyView
+from .shading import enable_lighting, set_fog
 from .three3d import hex_rgb, lerp_rgb, to_world
 
-SHALLOW_WATER = hex_rgb(0x1F7FA6)  # colore dell'acqua vicino alla superficie
-DEEP_WATER = hex_rgb(0x0A2F4A)  # colore dell'acqua vicino al fondale
-SEABED = hex_rgb(0x3A6B6A)
-AMBIENT_TINT = hex_rgb(0x9ADFFF)
+PI = math.pi
+HEMI_SKY = hex_rgb(0x9ADFFF)
 
 
 class CameraRig:
@@ -38,8 +38,9 @@ class OceanRenderer:
         self.fog = Fog('nebbia')
         self.fog.setMode(Fog.MExponentialSquared)
         self.root.setFog(self.fog)
-        self.background = SHALLOW_WATER
+        self.background = hex_rgb(0x1F7FA6)
         self.camera = CameraRig()
+
         self.sky = SkyView(self.root)
 
         # Sottomarino con il faro anteriore (spotlight agganciato allo scafo).
@@ -56,22 +57,47 @@ class OceanRenderer:
         self.spot_np.lookAt(*to_world((0, -0.5, -20)))
         self.root.setLight(self.spot_np)
 
-        self.seabed = create_seabed(world)
-        self.seabed.np.setColor(*SEABED, 1)
-        self.water = create_water_surface(world)
-        self.seabed.attach_to(self.root)
-        self.water.attach_to(self.root)
         rand = random.Random(42)
+        seabed = create_seabed(world)
+        self.seabed = seabed
+        self.water = create_water_surface(world)
+        for o in (seabed, self.water, create_colony_ruins(world, rand.random)):
+            o.attach_to(self.root)
+        self.beacon, self.lamp = create_beacon(world)
+        self.beacon.attach_to(self.root)
         self.snow = create_marine_snow(world, 2500, rand.random)
         self.snow.attach_to(self.root)
         self.time = 0.0
         self.camera_ready = False
+        self.zone_index = -1
+        self.shallow = (0.0, 0.0, 0.0)
+        self.deep = (0.0, 0.0, 0.0)
+        self.snow_offset = [0.0, 0.0]
+        self.rng = random.Random(3)
+
+    # ----------------------------------------------------------- visibilità
+
+    def show(self, visible):
+        if visible:
+            self.root.show()
+        else:
+            self.root.hide()
+
+    # -------------------------------------------------------------- render
 
     def render(self, session, frame_dt):
-        """Disegna un fotogramma. Fuori dallo stato PLAYING la scena è ferma (pausa, menu, fine partita)."""
-        dt = frame_dt if session.state == 'PLAYING' else 0.0
+        frozen = session.state != 'PLAYING'
+        dt = 0.0 if frozen else frame_dt
         self.time += dt
         body = session.submarine.body
+        zone = session.zone
+
+        if zone.index != self.zone_index:
+            self.zone_index = zone.index
+            self.shallow = hex_rgb(zone.palette.shallow)
+            self.deep = hex_rgb(zone.palette.deep)
+            self.seabed.np.setColor(*hex_rgb(zone.palette.seabed), 1)
+            self.camera_ready = False
 
         sub = self.sub
         sub.root.set_transform((body.position.x, body.position.y, body.position.z),
@@ -83,29 +109,38 @@ class OceanRenderer:
 
         self.update_camera(session, frame_dt)
         self.update_atmosphere(session)
+        self.lamp.np.setColorScale(1.2 + 0.4 * math.sin(self.time * 4), 1, 1, 1)
+
+    # ------------------------------------------------------------ atmosfera
 
     def update_atmosphere(self, session):
-        """Sopra l'acqua si vede il cielo; sott'acqua una nebbia più scura man mano che si scende."""
+        """Sopra l'acqua si vede il cielo; sott'acqua la nebbia della zona, più scura man mano che si scende."""
         underwater = self.camera.position[1] < self.world.surface_y + 0.6
-        self.sky.update(tuple(self.camera.position), not underwater, 0.7, AMBIENT_TINT)
+        self.sky.update(tuple(self.camera.position), not underwater, 0.7, HEMI_SKY)
+
         if underwater:
             depth_ratio = session.submarine.body.depth_ratio
-            fog = lerp_rgb(SHALLOW_WATER, DEEP_WATER, depth_ratio ** 0.7)
+            fog = lerp_rgb(self.shallow, self.deep, depth_ratio ** 0.7)
             density = 0.01 + depth_ratio * 0.012
+            self.fog.setColor(*fog)
+            self.fog.setExpDensity(density)
+            set_fog(self.root, fog, density)
             self.background = fog
         else:
-            fog = self.sky.horizon_color
             density = 0.0022
-            self.background = fog
-        self.fog.setColor(*fog)
-        self.fog.setExpDensity(density)
-        set_fog(self.root, fog, density)
-        water = lerp_rgb(SHALLOW_WATER, self.sky.horizon_color, 0.2 if underwater else 0.45)
-        self.water.np.setColor(water[0] * 1.05, water[1] * 1.05, water[2] * 1.05, 0.35 if underwater else 0.88)
-        self.snow.pos(0, math.sin(self.time * 0.1) * 1.5, 0)
+            self.fog.setColor(*self.sky.horizon_color)
+            self.fog.setExpDensity(density)
+            set_fog(self.root, self.sky.horizon_color, density)
+            self.background = self.sky.horizon_color
+        water_color = lerp_rgb(self.shallow, self.sky.horizon_color, 0.2 if underwater else 0.45)
+        self.water.np.setColor(water_color[0] * 1.05, water_color[1] * 1.05, water_color[2] * 1.05,
+                                0.35 if underwater else 0.88)
+        self.snow.pos(self.snow_offset[0], math.sin(self.time * 0.1) * 1.5, self.snow_offset[1])
+
+    # --------------------------------------------------------------- camera
 
     def update_camera(self, session, frame_dt):
-        """Camera in terza persona che segue il sottomarino con un inseguimento morbido."""
+        """Camera in terza persona con inseguimento smorzato."""
         body = session.submarine.body
         f = body.forward()
         want = [body.position.x - f.x * 13, body.position.y + 4.5, body.position.z - f.z * 13]

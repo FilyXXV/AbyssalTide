@@ -1,13 +1,14 @@
 """Command Pattern (leggero): tasti → azioni astratte di gioco.
 
-Il dominio non conosce i tasti: lavora solo con le azioni.
+Il dominio non conosce tasti né gamepad: lavora solo con le azioni.
 I nomi dei tasti sono quelli di Ursina (es. 'w', 'left shift', 'up arrow').
 """
 
 from ...domain.physics.submarine_body import ControlInput
 
 GAME_ACTIONS: tuple[str, ...] = (
-    'thrustForward', 'thrustBackward', 'turnLeft', 'turnRight', 'ascend', 'descend', 'pause', 'confirm',
+    'thrustForward', 'thrustBackward', 'turnLeft', 'turnRight', 'ascend', 'descend',
+    'pause', 'confirm',
 )
 
 # Mappa tasto -> azione. Rimappabile senza toccare altro codice.

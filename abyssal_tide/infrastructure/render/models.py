@@ -1,8 +1,8 @@
-"""Factory dei modelli 3D: il sottomarino Ondina con il collaudatore nella cupola.
+"""Modelli 3D procedurali: sottomarino e collaudatore.
 
 Nessun asset esterno: tutte le forme sono costruite con geometrie generate dal codice
 (solidi di rotazione per i corpi affusolati, estrusioni per le pinne).
-Le coordinate seguono questa convenzione: prua verso -Z.
+Le coordinate seguono le convenzioni dell'originale: prua verso −Z.
 """
 import math
 from dataclasses import dataclass, field
@@ -13,7 +13,7 @@ PI = math.pi
 
 
 def spindle(profile, segments=24):
-    """Corpo affusolato lungo l'asse Z (prua verso -Z) da un profilo [raggio, posizione]."""
+    """Corpo affusolato lungo l'asse Z (prua verso −Z) da un profilo [raggio, posizione]."""
     return lathe(profile, segments).rotate_x(-PI / 2)
 
 

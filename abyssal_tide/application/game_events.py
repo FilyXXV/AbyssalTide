@@ -2,10 +2,14 @@
 
 Nome evento → contenuto del payload:
 
- 'game:stateChanged'        {'from', 'to'}
- 'run:started'              {'run'}
- 'run:failed'               {'run', 'reason': 'oxygen', 'duration_sec'}
- 'oxygen:changed'           {'level', 'capacity', 'ratio', 'low'}
- 'oxygen:low'               {'ratio'}     (una sola volta, quando scende sotto la soglia)
- 'submarine:stateChanged'   {'from', 'to'}   ('SURFACED' / 'DIVING')
+ 'game:stateChanged'          {'from', 'to'}
+ 'run:started'                {'run'}
+ 'run:failed'                 {'run', 'reason', 'duration_sec'}
+ 'zone:entered'               {'zone': ZoneDefinition}
+ 'oxygen:changed'             {'level', 'capacity', 'ratio'}
+ 'oxygen:low'                 {'ratio'}
+ 'hull:changed'               {'current', 'max', 'ratio'}
+ 'hull:low'                   {'ratio'}
+ 'pressure:danger'            {'active', 'safe_depth'}
+ 'submarine:stateChanged'     {'from', 'to'}
 """

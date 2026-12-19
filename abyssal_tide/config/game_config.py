@@ -1,9 +1,11 @@
 """Configurazione centralizzata del gioco (data-driven design).
 
-Tutti i parametri di bilanciamento stanno qui: si possono calibrare senza toccare la logica,
-e i test possono iniettarne di propri (con ``dataclasses.replace``).
+Tutti i parametri di bilanciamento stanno qui: il game designer può
+calibrarli senza toccare la logica, e i test possono iniettarne di propri
+(con ``dataclasses.replace``).
 
 Convenzioni: unità in metri e secondi; l'asse Y punta verso l'alto.
+La profondità "reale" mostrata al giocatore è calcolata dalla zona (vedi descent/zones.py).
 """
 
 from dataclasses import dataclass, field
@@ -29,17 +31,27 @@ class SubmarineConfig:
 
 
 @dataclass(frozen=True)
+class HullConfig:
+    max_hull: float = 100
+    surface_repair_per_sec: float = 4  # riparazione lenta al Faro, in superficie
+    low_threshold_ratio: float = 0.3
+    safe_depth: float = 70  # metri: più giù la pressione danneggia lo scafo
+    pressure_damage_per_meter: float = 0.25  # danno/s per ogni metro oltre la profondità sicura
+
+
+@dataclass(frozen=True)
 class OxygenConfig:
     capacity: float = 100
     drain_per_sec: float = 0.55  # in immersione: circa 3 minuti da pieno a vuoto
-    surface_refill_per_sec: float = 30  # ricarica in superficie
-    low_threshold_ratio: float = 0.25  # sotto il 25% compare l'avviso
+    surface_refill_per_sec: float = 30  # ricarica in superficie al Faro
+    low_threshold_ratio: float = 0.25
 
 
 @dataclass(frozen=True)
 class GameConfig:
     world: WorldConfig = field(default_factory=WorldConfig)
     submarine: SubmarineConfig = field(default_factory=SubmarineConfig)
+    hull: HullConfig = field(default_factory=HullConfig)
     oxygen: OxygenConfig = field(default_factory=OxygenConfig)
 
 

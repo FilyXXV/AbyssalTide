@@ -1,7 +1,7 @@
-"""Stati del sottomarino (pattern State), come nel diagramma docs/uml/submarine-states.puml.
+"""Stati del sottomarino (pattern State).
 
-SURFACED  in superficie al Faro: lo scafo si ripara lentamente
-DIVING    in immersione: si raccoglie, si scende
+SURFACED  in superficie: l'ossigeno si ricarica
+DIVING    in immersione: l'ossigeno cala
 """
 from ...core.state_machine import State
 
@@ -23,7 +23,6 @@ class SurfacedState(State):
 
     def update(self, sub, dt):
         sub.body.step(sub.input, dt)
-        sub.hull.repair(sub.surface_repair_per_sec * dt)
         if not is_at_surface(sub):
             return DIVING
         return None

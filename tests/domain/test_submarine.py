@@ -1,51 +1,42 @@
-from unittest.mock import Mock
-
-import pytest
-
 from abyssal_tide.config.game_config import DEFAULT_CONFIG
 from abyssal_tide.domain.math.vec3 import Vec3
-from abyssal_tide.domain.physics.submarine_body import NO_INPUT, ControlInput
-from abyssal_tide.domain.submarine.hull import Hull
+from abyssal_tide.domain.physics.submarine_body import ControlInput
 from abyssal_tide.domain.submarine.submarine import Submarine
+from abyssal_tide.domain.submarine.submarine_states import DIVING, SURFACED
 from tests.helpers import run_for
 
-cfg = DEFAULT_CONFIG.submarine
-world = DEFAULT_CONFIG.world
-HULL = DEFAULT_CONFIG.hull
 DOWN = ControlInput(0, 0, -1)
 UP = ControlInput(0, 0, 1)
 
 
-def make(y: float = 0):
-    on_state_changed = Mock()
-    sub = Submarine(cfg, world, HULL, Vec3(0, y, 0), on_state_changed)
-    return sub, on_state_changed
+def make(y=0.0, changes=None):
+    cb = (lambda a, b: changes.append((a, b))) if changes is not None else None
+    return Submarine(DEFAULT_CONFIG.submarine, DEFAULT_CONFIG.world, Vec3(0, y, 0), cb)
 
 
-class TestSubmarineMacchinaAStati:
-    def test_parte_in_surfaced_se_in_superficie_diving_altrimenti(self):
-        assert make(0)[0].state == 'SURFACED'
-        assert make(-40)[0].state == 'DIVING'
+class TestSubmarineStates:
+    """Pattern State: in superficie / in immersione."""
 
-    def test_immersione_ed_emersione_notificano_i_cambi_di_stato(self):
-        sub, on_state_changed = make(0)
+    def test_parte_in_superficie(self):
+        assert make().state == SURFACED
+        assert not make().is_diving
+
+    def test_parte_in_immersione_se_creato_in_profondita(self):
+        assert make(-30).state == DIVING
+
+    def test_scendendo_passa_in_immersione(self):
+        changes = []
+        sub = make(changes=changes)
         run_for(lambda dt: sub.update(DOWN, dt), 2)
         assert sub.is_diving
-        run_for(lambda dt: sub.update(UP, dt), 4)
-        assert sub.state == 'SURFACED'
-        on_state_changed.assert_called_with('DIVING', 'SURFACED')
+        assert changes == [(SURFACED, DIVING)]
 
-    def test_al_faro_lo_scafo_si_ripara_lentamente(self):
-        sub, *_ = make(0)
-        sub.hull.damage(30)
-        run_for(lambda dt: sub.update(NO_INPUT, dt), 2)
-        assert sub.hull.current == pytest.approx(70 + HULL.surface_repair_per_sec * 2, abs=0.5)
+    def test_risalendo_torna_in_superficie(self):
+        sub = make(-10)
+        run_for(lambda dt: sub.update(UP, dt), 5)
+        assert sub.state == SURFACED
 
-    def test_danno_e_riparazione_restano_nei_limiti(self):
-        h = Hull(100)
-        assert h.damage(30) == 30
-        assert h.repair(50) == 30
-        assert h.damage(500) == 100
-        assert h.is_destroyed
-        h.reset()
-        assert h.current == 100
+    def test_senza_callback_non_si_rompe(self):
+        sub = make()
+        run_for(lambda dt: sub.update(DOWN, dt), 2)
+        assert sub.is_diving

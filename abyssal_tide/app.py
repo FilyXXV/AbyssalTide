@@ -1,7 +1,7 @@
-"""Composition Root: l'unico punto in cui si istanziano le implementazioni concrete
-e si collegano i livelli (Dependency Injection manuale, senza framework).
+"""Composition Root: l'unico punto in cui si creano gli oggetti concreti e si collegano i livelli
+(Dependency Injection manuale, senza framework).
 
-Avvio:  python -m abyssal_tide [--finestra] [--fullscreen]
+Avvio:  python main.py [--finestra] [--fullscreen]
 """
 import argparse
 import math
@@ -9,6 +9,7 @@ import os
 import runpy
 import sys
 
+from panda3d.core import AntialiasAttrib, Point3, Vec3 as PVec3, loadPrcFileData
 from ursina import Entity, Text, Ursina, application, camera, color, invoke, scene, window
 from ursina import time as ursina_time
 
@@ -16,24 +17,29 @@ from .application.game_session import GameSession
 from .config.game_config import DEFAULT_CONFIG
 from .core.game_loop import GameLoop
 from .infrastructure.input.keyboard_input import KeyboardInput
-from .infrastructure.screen import usable_area
 from .infrastructure.render.ocean_renderer import OceanRenderer
 from .infrastructure.render.shading import configure_shading, verify_shader
 from .infrastructure.render.three3d import to_world
+from .infrastructure.screen import usable_area
 from .presentation.hud import Hud
 from .presentation.ui_kit import FONT, register_fonts
 
-OCEAN_FOV = 65
+FIELD_OF_VIEW = 65  # gradi, in verticale
 
 
 def set_vertical_fov(vertical):
-    """Come la PerspectiveCamera originale: il campo visivo indicato è verticale."""
+    """Il campo visivo indicato è verticale: quello orizzontale dipende dalla forma della finestra."""
     h = 2 * math.degrees(math.atan(math.tan(math.radians(vertical / 2)) * window.aspect_ratio))
     camera.perspective_lens.set_fov(h, vertical)
 
 
+def look_at(target):
+    """Orienta la camera con l'alto sempre verso +Y."""
+    camera.lookAt(scene, Point3(*target), PVec3(0, 1, 0))
+
+
 def parse_args(argv):
-    p = argparse.ArgumentParser(prog='abyssal_tide', description='Abyssal Tide — videogioco 3D')
+    p = argparse.ArgumentParser(prog='abyssal_tide', description='Abyssal Tide — Sprint 1')
     p.add_argument('--fullscreen', action='store_true', help='avvia a schermo intero')
     p.add_argument('--finestra', action='store_true', help='finestra 1280×720 invece che a tutta pagina')
     return p.parse_args(argv)
@@ -42,8 +48,7 @@ def parse_args(argv):
 def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
 
-    # Finestra: di base occupa tutta l'area utile dello schermo; --finestra la apre a 1280×720.
-    from panda3d.core import AntialiasAttrib, loadPrcFileData
+    # --- Finestra: di base occupa tutta l'area utile dello schermo; --finestra la apre a 1280×720.
     loadPrcFileData('', 'framebuffer-multisample 1\nmultisamples 4')  # bordi 3D più nitidi (se supportato)
     area = None if (args.fullscreen or args.finestra) else usable_area()
     if area:
@@ -57,50 +62,40 @@ def main(argv=None):
     window.exit_button.visible = False
     window.fps_counter.enabled = False
     register_fonts()
+    Text.default_font = FONT
     Text.default_resolution = 1080 * Text.size * 4  # glifi dei testi più definiti
-
-    def look_at(target):
-        """Orienta la camera con l'alto sempre verso +Y: niente rollio che si accumula girando."""
-        from panda3d.core import Point3, Vec3 as PVec3
-        camera.lookAt(scene, Point3(*target), PVec3(0, 1, 0))
-
     if sys.platform == 'darwin' and area:
         # Sui Mac con schermo Retina Panda3D 1.10 parte con la scala sbagliata finché la finestra non viene
-        # ridimensionata: la ridimensioniamo noi alla misura dell'area utile (in punti, misurata con AppKit).
+        # ridimensionata: la ridimensioniamo noi alla misura dell'area utile.
         def refresh_window():
             window.size = (win_w - 1, win_h)
             invoke(lambda: (setattr(window, 'size', (win_w, win_h)), setattr(window, 'position', (win_x, win_y))),
                    delay=0.15)
         invoke(refresh_window, delay=0.3)
-    Text.default_font = FONT
     camera.clip_plane_near = 0.1
     camera.clip_plane_far = 1000
 
-    session = GameSession(DEFAULT_CONFIG)
-
     gsg = application.base.win.getGsg()
-    print(f"[Abyssal Tide] OpenGL: {gsg.getDriverRenderer()} {gsg.getDriverVersion()} · illuminazione: "
-          f"{configure_shading(gsg)}")
+    print(f'[Abyssal Tide] OpenGL: {gsg.getDriverRenderer()} {gsg.getDriverVersion()} · illuminazione: '
+          f'{configure_shading(gsg)}')
     invoke(verify_shader, delay=1.0)
-    ocean = OceanRenderer(scene, DEFAULT_CONFIG.world)
 
-    # --- Interfaccia ------------------------------------------------------------
-    actions = {
+    # --- Model, View e Controller --------------------------------------------------
+    session = GameSession(DEFAULT_CONFIG)                    # Model (Facade)
+    ocean = OceanRenderer(scene, DEFAULT_CONFIG.world)       # View 3D
+    hud = Hud(session.events, {                              # View 2D (Observer)
         'start': session.start,
         'resume': session.toggle_pause,
         'new_run': session.new_run,
-        'quit': application.quit,
-    }
-    hud = Hud(session.events, actions)
+    })
+    keyboard = KeyboardInput()                               # Controller
 
-    # --- Comandi ----------------------------------------------------------------
     def confirm():
         if session.state == 'TITLE':
             session.start()
         elif session.state == 'RUN_OVER':
             session.new_run()
 
-    keyboard = KeyboardInput()
     keyboard.on_pressed('confirm', confirm)
     keyboard.on_pressed('pause', session.toggle_pause)
 
@@ -113,7 +108,7 @@ def main(argv=None):
             ocean.render(session, frame_dt)
             camera.position = to_world(tuple(ocean.camera.position))
             look_at(to_world(tuple(ocean.camera.target)))
-            set_vertical_fov(OCEAN_FOV)
+            set_vertical_fov(FIELD_OF_VIEW)
             window.color = color.rgb(*ocean.background)
             hud.update_frame(session)
 
@@ -132,9 +127,9 @@ def main(argv=None):
                 session.toggle_pause()
 
     Driver()
-    # Esposto per i test end-to-end e il debug.
+    # Esposto per i test end-to-end (screenshot automatici).
     app.abyssal = {'session': session, 'ocean': ocean, 'hud': hud}
     e2e = os.environ.get('ABYSSAL_E2E')
-    if e2e:  # solo per i test end-to-end automatici (screenshot)
+    if e2e:
         runpy.run_path(e2e, init_globals={'APP': app, **app.abyssal})
     app.run()

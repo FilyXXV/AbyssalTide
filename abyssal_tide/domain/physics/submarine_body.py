@@ -60,10 +60,16 @@ class SubmarineBody:
         v = self.velocity
         return math.sqrt(v.x ** 2 + v.y ** 2 + v.z ** 2)
 
+    def teleport(self, p):
+        """Sposta il sottomarino (usato dai test) e lo ferma."""
+        self.position.set(p)
+        self.velocity.set(Vec3())
+        self.apply_limits()
+
     def forward(self):
         return Vec3(-math.sin(self.heading), 0.0, -math.cos(self.heading))
 
-    def step(self, inp, dt):
+    def step(self, inp, dt, vertical_scale=1.0):
         """Avanza la simulazione di ``dt`` secondi con i comandi ``inp``."""
         if dt <= 0:
             return
@@ -77,7 +83,7 @@ class SubmarineBody:
         f = self.forward()
         v.x += f.x * thrust * c.forward_acceleration * dt
         v.z += f.z * thrust * c.forward_acceleration * dt
-        v.y += vertical * c.vertical_acceleration * dt
+        v.y += vertical * c.vertical_acceleration * vertical_scale * dt
 
         # attrito dell'acqua
         damping = math.exp(-c.linear_drag * dt)
@@ -91,7 +97,8 @@ class SubmarineBody:
             k = c.max_horizontal_speed / horizontal
             v.x *= k
             v.z *= k
-        v.y = clamp(v.y, -c.max_vertical_speed, c.max_vertical_speed)
+        max_vertical = c.max_vertical_speed * vertical_scale
+        v.y = clamp(v.y, -max_vertical, max_vertical)
 
         self.position.x += v.x * dt
         self.position.y += v.y * dt

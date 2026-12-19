@@ -1,20 +1,27 @@
 from ...core.state_machine import StateMachine
 from ..physics.submarine_body import NO_INPUT, SubmarineBody
+from .hull import Hull
 from .submarine_states import DIVING, SUBMARINE_STATES, SUBMARINE_TRANSITIONS, SURFACED
 
 
 class Submarine:
-    """Il sottomarino: corpo fisico + macchina a stati (in superficie / in immersione).
+    """Il sottomarino: corpo fisico + scafo + macchina a stati.
 
     Cosa fa a ogni passo dipende dallo stato corrente (pattern State).
     """
 
-    def __init__(self, config, world, start, on_state_changed=None):
+    def __init__(self, config, world, hull, start, on_state_changed=None):
         self.body = SubmarineBody(config, world, start)
+        self.hull = Hull(hull.max_hull)
         self.surface_tolerance = config.surface_tolerance
+        self.surface_repair_per_sec = hull.surface_repair_per_sec
         self.input = NO_INPUT
         self.on_state_changed = on_state_changed
-        initial = SURFACED if self.body.depth <= config.surface_tolerance else DIVING
+
+        if self.body.depth <= config.surface_tolerance:
+            initial = SURFACED
+        else:
+            initial = DIVING
         self.fsm = StateMachine(self, SUBMARINE_STATES, SUBMARINE_TRANSITIONS, initial, self.state_changed)
 
     @property
@@ -23,6 +30,7 @@ class Submarine:
 
     @property
     def is_diving(self):
+        """Si raccoglie e si spara solo in immersione."""
         return self.fsm.is_(DIVING)
 
     def update(self, inp, dt):

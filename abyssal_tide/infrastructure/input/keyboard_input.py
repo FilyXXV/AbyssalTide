@@ -1,7 +1,7 @@
 """Adapter tastiera (Ursina).
 
 Mantiene lo stato dei tasti tenuti premuti (per il movimento, letto a ogni passo fisso)
-e invoca handler "one-shot" per le azioni discrete (pausa, conferma), una forma
+e invoca handler "one-shot" per le azioni discrete (pausa, conferma) — una forma
 leggera di Command Pattern. Il dominio vede solo ControlInput.
 """
 

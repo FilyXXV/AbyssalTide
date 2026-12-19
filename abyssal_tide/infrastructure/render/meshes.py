@@ -5,7 +5,7 @@ import math
 from panda3d.core import TransparencyAttrib
 
 from .shading import auto_shader_enabled, set_unlit
-from .three3d import Mat, Obj, build_points, height_grid, mesh, plane, std
+from .three3d import Mat, Obj, box, build_points, cylinder, height_grid, mesh, plane, sphere, std
 
 PI = math.pi
 
@@ -20,6 +20,7 @@ def create_seabed(world):
         edge = max(0.0, max(abs(x), abs(z)) - world.half_extent) * 0.35  # pareti oltre i confini
         return world.seabed_y - 1.5 - abs(n) * 5 + edge
 
+    # il colore viene impostato dal renderer in base alla zona
     return Obj(height_grid(size, 90, height), std(0x3A6B6A, flat=True), name='fondale')
 
 
@@ -30,8 +31,38 @@ def create_water_surface(world):
     return water
 
 
+def create_beacon(world):
+    """Il Faro: piattaforma di supporto galleggiante nel punto di partenza."""
+    metal = std(0xDFE7EE, metal=0.6)
+    lamp = mesh(sphere(1, 16, 12), Mat(color=0xFF8A5C, emissive=0xFF6B3D, ei=2), pos=(0, 10, 0))
+    root = Obj(name='faro').add(
+        mesh(cylinder(6, 6.5, 1.2, 24), metal),
+        mesh(cylinder(0.4, 0.6, 9, 12), metal, pos=(0, 5, 0)),
+        lamp,
+    )
+    root.pos(0, world.surface_y + 0.6, 0)
+    return root, lamp
+
+
+def create_colony_ruins(world, rand):
+    """Rovine della colonia Haven-Deep: moduli bassi adagiati sul fondale (solo decorativi)."""
+    g = Obj(name='rovine')
+    mat = std(0x55636E, metal=0.4)
+    light = Mat(color=0x1C2A33, emissive=0x28E0C8, ei=0.6)
+    for _ in range(26):
+        w = 4 + rand() * 6
+        body = mesh(cylinder(w * 0.5, w * 0.55, 1.6, 10, False, 0, PI * (1 + rand())), mat)
+        strip = mesh(box(w * 0.9, 0.15, 0.3), light, pos=(0, 0.85, 0))
+        module = Obj().add(body, strip)
+        module.set_transform(((rand() * 2 - 1) * world.half_extent * 0.9, world.seabed_y - 0.6,
+                              (rand() * 2 - 1) * world.half_extent * 0.9),
+                             ((rand() - 0.5) * 0.3, rand() * PI * 2, (rand() - 0.5) * 0.3))
+        g.add(module)
+    return g
+
+
 def create_points(points, color, size, opacity, dynamic=False, name='punti'):
-    """Nuvola di punti (neve marina)."""
+    """Nuvola di punti (neve marina, bolle, stelle)."""
     o = Obj(node=build_points(points, name, dynamic))
     o.np.setColor(*_rgb(color), opacity)
     set_unlit(o.np)
@@ -56,5 +87,3 @@ def create_marine_snow(world, count, rand):
     pts = [((rand() * 2 - 1) * world.half_extent, world.seabed_y + rand() * (world.surface_y - world.seabed_y),
             (rand() * 2 - 1) * world.half_extent) for _ in range(count)]
     return create_points(pts, 0xCFEFFF, 0.35, 0.55, name='neve')
-
-

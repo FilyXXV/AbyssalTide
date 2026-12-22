@@ -2,7 +2,7 @@ class OxygenTank:
     """Riserva d'ossigeno del sottomarino (sempre tra 0 e capacity).
 
     Sott'acqua si consuma, in superficie si ricarica. Sotto la soglia ``low_threshold_ratio``
-    è "bassa" (avviso al giocatore); a zero la partita finisce.
+    è "bassa" (avviso al giocatore); a zero si soffoca.
     """
 
     def __init__(self, capacity, drain_per_sec, low_threshold_ratio=0.25):

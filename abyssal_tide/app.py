@@ -15,12 +15,14 @@ from ursina import time as ursina_time
 from .application.game_session import GameSession
 from .config.game_config import DEFAULT_CONFIG
 from .core.game_loop import GameLoop
+from .domain.physics.submarine_body import NO_INPUT
 from .infrastructure.input.keyboard_input import KeyboardInput
 from .infrastructure.screen import usable_area
 from .infrastructure.render.ocean_renderer import OceanRenderer
 from .infrastructure.render.shading import configure_shading, verify_shader
 from .infrastructure.render.three3d import to_world
 from .presentation.hud import Hud
+from .presentation.panels import Panels
 from .presentation.ui_kit import FONT, register_fonts
 
 OCEAN_FOV = 65
@@ -85,13 +87,21 @@ def main(argv=None):
     ocean = OceanRenderer(scene, DEFAULT_CONFIG.world)
 
     # --- Interfaccia ------------------------------------------------------------
+    def toggle_interior():
+        # 'panels' viene creato più sotto: la funzione lo legge solo quando viene chiamata
+        if panels.is_open:
+            panels.close()
+        session.toggle_interior()
+
     actions = {
         'start': session.start,
         'resume': session.toggle_pause,
+        'interior': toggle_interior,
         'new_run': session.new_run,
         'quit': application.quit,
     }
     hud = Hud(session.events, actions)
+    panels = Panels(session, session.events)
 
     # --- Comandi ----------------------------------------------------------------
     def confirm():
@@ -100,14 +110,23 @@ def main(argv=None):
         elif session.state == 'RUN_OVER':
             session.new_run()
 
+    def back():
+        if panels.is_open:
+            panels.close()
+        elif session.state == 'INTERIOR':
+            toggle_interior()
+        else:
+            session.toggle_pause()
+
     keyboard = KeyboardInput()
     keyboard.on_pressed('confirm', confirm)
-    keyboard.on_pressed('pause', session.toggle_pause)
+    keyboard.on_pressed('pause', back)
+    keyboard.on_pressed('interior', toggle_interior)
 
     # --- Game loop ------------------------------------------------------------------
     class Callbacks:
         def update(self, dt):
-            session.update(dt, keyboard.read())
+            session.update(dt, NO_INPUT if panels.is_open else keyboard.read())
 
         def render(self, _alpha, frame_dt):
             ocean.render(session, frame_dt)
@@ -128,12 +147,13 @@ def main(argv=None):
             loop.on_frame(ursina_time.dt)
             win = application.base.win
             focused = win.getProperties().getForeground() if win else True
-            if not focused and session.state == 'PLAYING':
+            if not focused and session.state in ('PLAYING', 'INTERIOR'):
                 session.toggle_pause()
 
     Driver()
     # Esposto per i test end-to-end e il debug.
-    app.abyssal = {'session': session, 'ocean': ocean, 'hud': hud}
+    app.abyssal = {'session': session, 'ocean': ocean,
+                   'hud': hud, 'panels': panels}
     e2e = os.environ.get('ABYSSAL_E2E')
     if e2e:  # solo per i test end-to-end automatici (screenshot)
         runpy.run_path(e2e, init_globals={'APP': app, **app.abyssal})

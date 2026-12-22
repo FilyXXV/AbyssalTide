@@ -43,12 +43,11 @@ class TestCicloRoguelike:
 
     def test_nuova_partita_si_riparte_da_capo(self):
         s = playing()
-        s.oxygen.set(10)
-        s.fail_run('oxygen')
+        s.fail_run('mental')
         s.new_run()
         assert s.state == 'PLAYING'
         assert s.run_number == 2
-        assert s.oxygen.level == s.oxygen.capacity
+        assert s.vitals.stress == 0
 
     def test_sotto_la_profondita_sicura_la_pressione_schiaccia_lo_scafo(self):
         s = playing()
@@ -65,6 +64,19 @@ class TestCicloRoguelike:
         assert s.state == 'RUN_OVER'
         assert s.failure == 'pressure'
 
+    def test_collasso_vitale_per_fame(self):
+        s = playing()
+        s.vitals.food = 0
+        s.vitals.health = 0.5
+        run_for(lambda dt: s.update(dt, NO_INPUT), 2)
+        assert s.state == 'RUN_OVER'
+        assert s.failure == 'health'
+
+    def test_collasso_vitale_per_stress_da_isolamento(self):
+        s = playing()
+        s.vitals.stress = 99.99
+        run_for(lambda dt: s.update(dt, NO_INPUT), 1)
+        assert s.failure == 'mental'
 
 class TestTempo:
     """GameSession — tempo."""
@@ -75,10 +87,41 @@ class TestTempo:
         run_for(lambda dt: s.update(dt, NO_INPUT), 2)
         assert s.oxygen.level > 70
 
-    def test_a_ossigeno_esaurito_la_partita_finisce(self):
+    def test_a_ossigeno_esaurito_si_muore_per_asfissia(self):
         s = playing()
         s.submarine.body.teleport(Vec3(0, -40, 30))
         s.oxygen.set(0)
-        s.update(1 / 60, NO_INPUT)
+        run_for(lambda dt: s.update(dt, NO_INPUT), 15)
         assert s.state == 'RUN_OVER'
         assert s.failure == 'oxygen'
+
+    def test_dentro_il_sottomarino_il_mondo_esterno_e_fermo_ma_il_cibo_cala(self):
+        s = playing()
+        run_for(lambda dt: s.update(dt, DOWN), 2)
+        s.toggle_interior()
+        y = s.submarine.body.position.y
+        food = s.vitals.food
+        run_for(lambda dt: s.update(dt, ControlInput(1, 0, -1)), 3)
+        assert s.submarine.body.position.y == y
+        assert s.vitals.food < food
+
+
+class TestFaseInterna:
+    """GameSession — fase interna (terminali di gestione)."""
+
+    def test_cambusa_infermeria_svago_e_banco_riparazioni(self):
+        s = playing()
+        s.toggle_interior()
+        s.vitals.food = 20
+        assert s.use_station('galley') == 'ok'
+        s.vitals.health = 40
+        assert s.use_station('medbay') == 'ok'
+        assert s.use_station('medbay') == 'cooldown'
+        s.vitals.stress = 50
+        assert s.use_station('recreation') == 'ok'
+        assert s.use_station('repair') == 'full'
+        s.submarine.hull.damage(40)
+        assert s.use_station('repair') == 'ok'
+        assert s.use_station('repair') == 'empty'
+        s.toggle_interior()
+        assert s.use_station('galley') == 'not-allowed'

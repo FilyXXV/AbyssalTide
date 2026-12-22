@@ -1,11 +1,11 @@
 """GameSession: la "partita" vera e propria (livello Application).
 
-Ciclo di gioco: si esplora la zona tenendo d'occhio l'ossigeno e lo scafo,
-senza scendere sotto la profondità sicura.
+Ciclo di gioco: si esplora la zona senza scendere sotto la profondità sicura;
+dentro il sottomarino ci si prende cura del collaudatore e dello scafo.
 
-Quando lo scafo cede o l'ossigeno finisce la partita finisce e si ricomincia da capo.
+Quando lo scafo o il collaudatore cedono la partita finisce e si ricomincia da capo.
 
-La presentazione (HUD, grafica) legge gli attributi di questa classe e
+La presentazione (HUD, pannelli, grafica) legge gli attributi di questa classe e
 ascolta gli eventi pubblicati su self.events (Observer).
 """
 
@@ -13,11 +13,16 @@ from ..config.game_config import DEFAULT_CONFIG
 from ..core.event_bus import EventBus
 from ..core.state_machine import IllegalTransitionError, StateMachine
 from ..domain.descent.zones import ZONES, real_depth_km
-from ..domain.game.game_states import GAME_STATES, GAME_TRANSITIONS, PAUSED, PLAYING, RUN_OVER, TITLE
+from ..domain.game.game_states import GAME_STATES, GAME_TRANSITIONS, INTERIOR, PAUSED, PLAYING, RUN_OVER, TITLE
 from ..domain.math.vec3 import Vec3
 from ..domain.physics.submarine_body import NO_INPUT
 from ..domain.submarine.submarine import Submarine
+from ..domain.vitals.crew_vitals import CrewVitals
 from ..domain.vitals.oxygen_tank import OxygenTank
+from .game_events import VitalsSnapshot
+
+# Stati in cui la partita "sta andando" (si può mettere in pausa o fallire).
+ACTIVE_STATES = (PLAYING, INTERIOR)
 
 
 class GameSession:
@@ -29,7 +34,8 @@ class GameSession:
         self.run_number = 0
         self.failure = None  # causa dell'ultima partita persa
         self.input = NO_INPUT
-        self.warnings = {'hull': False, 'oxygen': False}
+        self.warnings = {'hull': False, 'food': False, 'health': False, 'stress': False, 'oxygen': False}
+        self.paused_from = PLAYING
         self.begin_run()
 
         def state_changed(frm, to):
@@ -57,9 +63,16 @@ class GameSession:
         self.publish_snapshot()
 
     def toggle_pause(self):
-        if self.fsm.is_(PLAYING):
+        if self.fsm.state in ACTIVE_STATES:
+            self.paused_from = self.fsm.state
             self.fsm.transition(PAUSED)
         elif self.fsm.is_(PAUSED):
+            self.fsm.transition(self.paused_from)
+
+    def toggle_interior(self):
+        if self.fsm.is_(PLAYING):
+            self.fsm.transition(INTERIOR)
+        elif self.fsm.is_(INTERIOR):
             self.fsm.transition(PLAYING)
 
     def new_run(self):
@@ -70,6 +83,31 @@ class GameSession:
         self.events.emit('run:started', {'run': self.run_number})
         self.publish_snapshot()
 
+    def use_station(self, sid):
+        """Usa una postazione dell'interno. Esiti: 'ok' | 'full' | 'empty' | 'cooldown' | 'not-allowed'."""
+        if not self.fsm.is_(INTERIOR):
+            return 'not-allowed'
+        if sid == 'galley':
+            result = self.vitals.eat()
+        elif sid == 'medbay':
+            result = self.vitals.heal()
+        elif sid == 'recreation':
+            result = self.vitals.relax()
+        elif sid == 'repair':
+            hull = self.submarine.hull
+            if hull.current >= hull.max:
+                result = 'full'
+            elif not self.vitals.use_scrap():
+                result = 'empty'
+            else:
+                hull.repair(self.config.vitals.scrap_repair)
+                result = 'ok'
+        else:
+            raise ValueError('Postazione sconosciuta: ' + sid)
+        self.events.emit('station:used', {'station': sid, 'result': result})
+        self.emit_vitals()
+        return result
+
     def update(self, dt, inp):
         """Chiamato dal game loop a passo fisso: fa avanzare lo stato corrente."""
         self.input = inp
@@ -78,7 +116,7 @@ class GameSession:
     # ---------------------------------------------------------- comandi diretti
 
     def fail_run(self, reason):
-        if not self.fsm.is_(PLAYING):
+        if self.fsm.state not in ACTIVE_STATES:
             return
         self.failure = reason
         self.fsm.transition(RUN_OVER)
@@ -97,30 +135,43 @@ class GameSession:
         self.emit_vitals()
         self.check_failure()
 
+    def simulate_interior(self, dt):
+        """Un passo dentro il sottomarino (stato INTERIOR)."""
+        self.advance_time(dt)
+        self.emit_vitals()
+        self.check_failure()
+
     # ---------------------------------------------------------- funzioni di supporto
 
     def begin_run(self):
-        """Prepara una nuova partita: nuovo sottomarino e ossigeno pieno."""
+        """Prepara una nuova partita: nuovo equipaggio e nuovo sottomarino."""
         self.run_number += 1
         self.run_seconds = 0.0
         c = self.config
+        self.vitals = CrewVitals(c.vitals)
         self.last_damage = 'hit'
         self.pressure_danger = False
         self.oxygen = OxygenTank(c.oxygen.capacity, c.oxygen.drain_per_sec, c.oxygen.low_threshold_ratio)
+
+        def surfaced():
+            self.vitals.add_stress(-10)
 
         def sub_state_changed(frm, to):
             self.events.emit('submarine:stateChanged', {'from': frm, 'to': to})
 
         self.submarine = Submarine(c.submarine, c.world, c.hull, Vec3(0, c.world.surface_y, 20),
-                                   on_state_changed=sub_state_changed)
+                                   on_surfaced=surfaced, on_state_changed=sub_state_changed)
         self.oxygen.refill()
         for key in self.warnings:
             self.warnings[key] = False
 
     def advance_time(self, dt):
-        """Fa scorrere il tempo: l'ossigeno si consuma."""
+        """Fa scorrere il tempo: fame, stress e ossigeno."""
         self.run_seconds += dt
+        self.vitals.tick(dt)
         self.oxygen.drain(dt)
+        if self.oxygen.is_depleted:
+            self.vitals.suffocate(dt, self.config.oxygen.suffocation_damage_per_sec)
 
     def apply_oxygen_sources(self, dt):
         """Fonte d'ossigeno: la superficie, al Faro."""
@@ -146,20 +197,27 @@ class GameSession:
             self.events.emit('pressure:danger', {'active': danger, 'safe_depth': h.safe_depth})
 
     def check_failure(self):
-        """Controlla se la partita è persa (scafo distrutto o ossigeno finito)."""
-        if not self.fsm.is_(PLAYING):
+        """Controlla se la run è persa (scafo distrutto o equipaggio al collasso)."""
+        if self.fsm.state not in ACTIVE_STATES:
             return
         if self.submarine.hull.is_destroyed:
             self.fail_run('pressure' if self.last_damage == 'pressure' else 'structural')
-        elif self.oxygen.is_depleted:
+            return
+        collapse = self.vitals.collapse
+        if collapse == 'health' and self.oxygen.is_depleted:
             self.fail_run('oxygen')
+        elif collapse:
+            self.fail_run(collapse)
 
     def emit_vitals(self):
-        """Pubblica lo stato di scafo e ossigeno (e gli avvisi quando qualcosa scende)."""
+        """Pubblica lo stato di scafo, ossigeno ed equipaggio (e gli avvisi quando qualcosa scende)."""
+        v = self.vitals
         hull = self.submarine.hull
         o = self.oxygen
         self.events.emit('hull:changed', {'current': hull.current, 'max': hull.max, 'ratio': hull.ratio})
         self.events.emit('oxygen:changed', {'level': o.level, 'capacity': o.capacity, 'ratio': o.ratio})
+        self.events.emit('vitals:changed', VitalsSnapshot(v.food, v.health, v.stress, v.rations,
+                                                          v.ration_capacity, v.scrap))
         # ogni avviso parte solo una volta, quando la condizione diventa vera
         hull_low = hull.ratio <= self.config.hull.low_threshold_ratio
         if hull_low and not self.warnings['hull']:
@@ -168,8 +226,13 @@ class GameSession:
         if o.is_low and not self.warnings['oxygen']:
             self.events.emit('oxygen:low', {'ratio': o.ratio})
         self.warnings['oxygen'] = o.is_low
+        checks = {'food': v.food <= 20, 'health': v.health <= 30, 'stress': v.stress >= 75}
+        for kind, triggered in checks.items():
+            if triggered and not self.warnings[kind]:
+                self.events.emit('vitals:warning', {'kind': kind})
+            self.warnings[kind] = triggered
 
     def publish_snapshot(self):
-        """Manda tutti i valori all'interfaccia (all'inizio di una partita)."""
+        """Manda tutti i valori all'interfaccia (all'inizio di una run)."""
         self.emit_vitals()
         self.events.emit('zone:entered', {'zone': self.zone})

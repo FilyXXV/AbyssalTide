@@ -8,7 +8,7 @@ from ...domain.physics.submarine_body import ControlInput
 
 GAME_ACTIONS: tuple[str, ...] = (
     'thrustForward', 'thrustBackward', 'turnLeft', 'turnRight', 'ascend', 'descend',
-    'pause', 'confirm',
+    'interior', 'pause', 'confirm',
 )
 
 # Mappa tasto -> azione. Rimappabile senza toccare altro codice.
@@ -25,6 +25,8 @@ DEFAULT_BINDINGS: dict[str, str] = {
     'e': 'ascend',
     'left shift': 'descend',
     'q': 'descend',
+    'i': 'interior',
+    'tab': 'interior',
     'p': 'pause',
     'escape': 'pause',
     'enter': 'confirm',

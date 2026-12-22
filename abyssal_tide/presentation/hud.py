@@ -8,8 +8,9 @@ import math
 from ursina import Entity, camera
 
 from ..domain.descent.zones import format_depth
+from ..domain.interior.stations import STATION_MAP
 from .ui_kit import (
-    ACCENT, DANGER, HULL, INK, MUTED, O2, OK, Bar, Toasts, button, label, left_edge, panel,
+    ACCENT, DANGER, HEALTH, HULL, INK, MUTED, O2, OK, STRESS, Bar, Toasts, button, label, left_edge, panel,
     rgba, right_edge, screen_overlay,
 )
 
@@ -17,7 +18,16 @@ from .ui_kit import (
 OUTCOMES = {
     'structural': 'Collasso strutturale: lo scafo ha ceduto.',
     'pressure': 'Collasso strutturale: la pressione ha schiacciato lo scafo.',
-    'oxygen': "Ossigeno esaurito: risali prima che la barra arrivi a zero.",
+    'health': 'Collasso vitale: la salute del collaudatore è crollata.',
+    'mental': "Collasso vitale: lo stress da isolamento è diventato insostenibile.",
+    'oxygen': "Collasso vitale: l'ossigeno è finito.",
+}
+
+STATION_RESULTS = {
+    'ok': '',
+    'cooldown': 'non è ancora disponibile (in ricarica)',
+    'empty': 'non hai le risorse necessarie',
+    'full': 'non serve adesso',
 }
 
 class Hud:
@@ -42,6 +52,19 @@ class Hud:
         self.depth = label(self.root, '0 m', x0 + 0.40, top - 0.17, 0.85, INK, origin=(0.5, 0.5), bold=True)
         self.sub_state = label(self.root, 'IN SUPERFICIE · Faro di collaudo', lx, top - 0.215, 0.8, OK, bold=True)
 
+        # --- Collaudatore --------------------------------------------------------
+        top2 = top - 0.35
+        panel(self.root, x0, top2, 0.42, 0.29)
+        label(self.root, 'COLLAUDATORE', lx, top2 - 0.015, 0.8, MUTED, bold=True)
+        label(self.root, 'Cibo', lx, top2 - 0.045, 0.75, MUTED)
+        self.food = Bar(self.root, lx, top2 - 0.07, 0.38, 0.025, OK)
+        label(self.root, 'Salute', lx, top2 - 0.105, 0.75, MUTED)
+        self.health = Bar(self.root, lx, top2 - 0.13, 0.38, 0.025, HEALTH)
+        label(self.root, 'Stress da isolamento', lx, top2 - 0.165, 0.75, MUTED)
+        self.stress = Bar(self.root, lx, top2 - 0.19, 0.38, 0.025, STRESS)
+        label(self.root, 'Scorte', lx, top2 - 0.225, 0.75, MUTED)
+        self.supplies = label(self.root, '', lx, top2 - 0.252, 0.78, INK)
+
         # --- In alto al centro -------------------------------------------------------
         panel(self.root, -0.27, top, 0.54, 0.05)
         self.zone = label(self.root, 'Acque Superficiali', 0, top - 0.015, 0.9, INK, origin=(0, 0.5),
@@ -53,10 +76,12 @@ class Hud:
         label(self.root, 'Run', xr + 0.02, top - 0.02, 0.8, MUTED)
         self.run = label(self.root, '#1', xr + 0.40, top - 0.02, 0.85, INK, origin=(0.5, 0.5))
 
-        # --- Notifiche e suggerimenti -----------------------------------------------
+        # --- Notifiche, pulsanti, suggerimenti -------------------------------------
         self.toasts = Toasts(self.root)
+        bx = right_edge() - 0.2
+        self.btn_interior = button(self.root, 'Entra nel sottomarino (I)', bx, -0.44, 0.36, 0.05, actions['interior'])
         self.controls = label(self.root, 'W/S spinta · A/D virata · Spazio/E sali · Shift/Q scendi'
-                                         ' · P pausa', 0, -0.485, 0.68, MUTED,
+                                         ' · I interno · P pausa', 0, -0.485, 0.68, MUTED,
                               origin=(0, 0))
 
         # --- Schermate --------------------------------------------------------------
@@ -90,7 +115,8 @@ class Hud:
             'Fuori: esplora le Acque Superficiali sotto il Faro.',
             'Ossigeno: si consuma in immersione e si ricarica solo in superficie, al Faro.',
             'Scafo: sotto la profondità sicura (70 m) la pressione lo danneggia; al Faro si ripara piano piano.',
-            "Se lo scafo cede o l'ossigeno finisce la partita finisce e si ricomincia da capo.",
+            'Dentro (tasto I, la plancia): mangia, curati, combatti lo stress e ripara lo scafo.',
+            'Se lo scafo o il collaudatore crollano la partita finisce e si ricomincia da capo.',
         ]
         yy = y - 0.33
         for r in rules:
@@ -117,6 +143,8 @@ class Hud:
             screen.enabled = name == state
         self.root.enabled = state not in ('TITLE',)
         self.controls.enabled = state == 'PLAYING'
+        self.btn_interior.text = 'Torna al timone (I)' if state == 'INTERIOR' else 'Entra nel sottomarino (I)'
+        self.btn_interior.enabled = state in ('PLAYING', 'INTERIOR')
 
     # ---------------------------------------------------------------- eventi
 
@@ -126,18 +154,34 @@ class Hud:
         bus.on('oxygen:changed', lambda e: self.o2.set(
             e['ratio'], f"{round(e['level'])}/{round(e['capacity'])}", e['ratio'] <= 0.25))
         bus.on('oxygen:low', lambda _: self.toast('⚠ Ossigeno basso! Risali in superficie al Faro', 'danger'))
+        bus.on('vitals:changed', self.on_vitals)
         bus.on('zone:entered', self.on_zone)
         bus.on('pressure:danger', self.on_pressure)
-        bus.on('hull:low', lambda _: self.toast('⚠ Scafo critico: risali al Faro per ripararlo', 'warn'))
+        bus.on('hull:low', lambda _: self.toast('⚠ Scafo critico: ripara al Banco Riparazioni (rottami)', 'warn'))
+        bus.on('vitals:warning', lambda e: self.toast({
+            'food': '⚠ Fame: mangia una razione in Cambusa',
+            'health': '⚠ Salute bassa: vai in Infermeria',
+            'stress': '⚠ Stress da isolamento alto: usa la Postazione Svago'}[e['kind']], 'warn'))
+        bus.on('station:used', self.on_station)
         bus.on('submarine:stateChanged', self.on_sub_state)
         bus.on('game:stateChanged', lambda e: self.show_state(e['to']))
         bus.on('run:failed', self.on_run_failed)
         bus.on('run:started', self.on_run_started)
 
+    def on_vitals(self, v):
+        self.food.set(v.food / 100, f'{round(v.food)}%', v.food <= 20)
+        self.health.set(v.health / 100, f'{round(v.health)}%', v.health <= 30)
+        self.stress.set(v.stress / 100, f'{round(v.stress)}%', v.stress >= 75)
+        self.supplies.text = f'Razioni {v.rations}/{v.ration_capacity} · Rottami {v.scrap}'
+
     def on_zone(self, e):
         z = e['zone']
         self.zone.text = z.name
         self.toast(z.name, 'mission')
+
+    def on_station(self, e):
+        if e['result'] != 'ok':
+            self.toast(f"{STATION_MAP[e['station']].name}: {STATION_RESULTS[e['result']]}", 'warn')
 
     def on_pressure(self, e):
         self.depth.color = DANGER if e['active'] else INK

@@ -40,10 +40,32 @@ class HullConfig:
 
 
 @dataclass(frozen=True)
+class VitalsConfig:
+    max_food: float = 100
+    food_drain_per_sec: float = 0.3  # ~5,5 minuti da pieno a vuoto
+    max_health: float = 100
+    health_regen_per_sec: float = 0.4
+    starvation_damage_per_sec: float = 1.2
+    stress_damage_per_sec: float = 0.6  # danno alla salute quando lo stress supera la soglia critica
+    stress_critical_threshold: float = 80
+    stress_base_per_sec: float = 0.12  # stress da isolamento al secondo
+    base_ration_capacity: int = 3
+    ration_food: float = 40
+    ration_stress_relief: float = 5
+    medbay_heal: float = 35
+    medbay_cooldown_sec: float = 45
+    recreation_relief: float = 35
+    recreation_cooldown_sec: float = 40
+    scrap_repair: float = 25
+    starting_scrap: int = 1
+
+
+@dataclass(frozen=True)
 class OxygenConfig:
     capacity: float = 100
     drain_per_sec: float = 0.55  # in immersione: circa 3 minuti da pieno a vuoto
     surface_refill_per_sec: float = 30  # ricarica in superficie al Faro
+    suffocation_damage_per_sec: float = 8  # danno alla salute per asfissia
     low_threshold_ratio: float = 0.25
 
 
@@ -52,6 +74,7 @@ class GameConfig:
     world: WorldConfig = field(default_factory=WorldConfig)
     submarine: SubmarineConfig = field(default_factory=SubmarineConfig)
     hull: HullConfig = field(default_factory=HullConfig)
+    vitals: VitalsConfig = field(default_factory=VitalsConfig)
     oxygen: OxygenConfig = field(default_factory=OxygenConfig)
 
 

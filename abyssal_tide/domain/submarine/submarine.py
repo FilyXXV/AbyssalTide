@@ -10,12 +10,13 @@ class Submarine:
     Cosa fa a ogni passo dipende dallo stato corrente (pattern State).
     """
 
-    def __init__(self, config, world, hull, start, on_state_changed=None):
+    def __init__(self, config, world, hull, start, on_surfaced=None, on_state_changed=None):
         self.body = SubmarineBody(config, world, start)
         self.hull = Hull(hull.max_hull)
         self.surface_tolerance = config.surface_tolerance
         self.surface_repair_per_sec = hull.surface_repair_per_sec
         self.input = NO_INPUT
+        self.on_surfaced = on_surfaced
         self.on_state_changed = on_state_changed
 
         if self.body.depth <= config.surface_tolerance:
@@ -36,6 +37,10 @@ class Submarine:
     def update(self, inp, dt):
         self.input = inp
         self.fsm.update(dt)
+
+    def notify_surfaced(self):
+        if self.on_surfaced:
+            self.on_surfaced()
 
     def state_changed(self, old, new):
         if self.on_state_changed:

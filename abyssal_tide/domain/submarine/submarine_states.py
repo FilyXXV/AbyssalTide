@@ -21,6 +21,10 @@ def is_at_surface(sub):
 class SurfacedState(State):
     name = SURFACED
 
+    def enter(self, sub, previous):
+        if previous is not None:  # non all'avvio, solo quando si riemerge
+            sub.notify_surfaced()
+
     def update(self, sub, dt):
         sub.body.step(sub.input, dt)
         sub.hull.repair(sub.surface_repair_per_sec * dt)

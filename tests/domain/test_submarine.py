@@ -17,9 +17,9 @@ UP = ControlInput(0, 0, 1)
 
 
 def make(y: float = 0):
-    on_state_changed = Mock()
-    sub = Submarine(cfg, world, HULL, Vec3(0, y, 0), on_state_changed)
-    return sub, on_state_changed
+    on_surfaced, on_state_changed = Mock(), Mock()
+    sub = Submarine(cfg, world, HULL, Vec3(0, y, 0), on_surfaced, on_state_changed)
+    return sub, on_surfaced, on_state_changed
 
 
 class TestSubmarineMacchinaAStati:
@@ -28,11 +28,12 @@ class TestSubmarineMacchinaAStati:
         assert make(-40)[0].state == 'DIVING'
 
     def test_immersione_ed_emersione_notificano_i_cambi_di_stato(self):
-        sub, on_state_changed = make(0)
+        sub, on_surfaced, on_state_changed = make(0)
         run_for(lambda dt: sub.update(DOWN, dt), 2)
         assert sub.is_diving
         run_for(lambda dt: sub.update(UP, dt), 4)
         assert sub.state == 'SURFACED'
+        on_surfaced.assert_called_once()
         on_state_changed.assert_called_with('DIVING', 'SURFACED')
 
     def test_al_faro_lo_scafo_si_ripara_lentamente(self):

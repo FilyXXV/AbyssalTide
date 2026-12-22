@@ -2,25 +2,28 @@
 
 TITLE     schermata iniziale
 PLAYING   fase esterna: si guida, si esplora, si raccoglie
+INTERIOR  fase interna, alla plancia (il tempo e i parametri vitali scorrono)
 PAUSED    tutto fermo
-RUN_OVER  lo scafo ha ceduto o l'ossigeno è finito: partita finita
+RUN_OVER  lo scafo o il collaudatore hanno ceduto: partita finita
 """
 from ...core.state_machine import SimpleState, State
 
 TITLE = 'TITLE'
 PLAYING = 'PLAYING'
+INTERIOR = 'INTERIOR'
 PAUSED = 'PAUSED'
 RUN_OVER = 'RUN_OVER'
 
 GAME_TRANSITIONS = {
     TITLE: (PLAYING,),
-    PLAYING: (PAUSED, RUN_OVER),
-    PAUSED: (PLAYING,),
+    PLAYING: (PAUSED, INTERIOR, RUN_OVER),
+    INTERIOR: (PLAYING, PAUSED, RUN_OVER),
+    PAUSED: (PLAYING, INTERIOR),
     RUN_OVER: (PLAYING,),
 }
 
 
-# Lo stato "attivo" chiede alla sessione di simulare il mondo.
+# Gli stati "attivi" chiedono alla sessione di simulare il mondo nel modo giusto.
 
 class PlayingState(State):
     name = PLAYING
@@ -29,9 +32,17 @@ class PlayingState(State):
         session.simulate(dt)
 
 
+class InteriorState(State):
+    name = INTERIOR
+
+    def update(self, session, dt):
+        session.simulate_interior(dt)
+
+
 GAME_STATES = {
     TITLE: SimpleState(TITLE),
     PLAYING: PlayingState(),
+    INTERIOR: InteriorState(),
     PAUSED: SimpleState(PAUSED),
     RUN_OVER: SimpleState(RUN_OVER),
 }

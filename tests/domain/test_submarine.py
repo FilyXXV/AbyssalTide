@@ -1,8 +1,10 @@
+import math
 from unittest.mock import Mock
 
 import pytest
 
 from abyssal_tide.config.game_config import DEFAULT_CONFIG
+from abyssal_tide.domain.economy.wallet import Wallet
 from abyssal_tide.domain.math.vec3 import Vec3
 from abyssal_tide.domain.physics.submarine_body import NO_INPUT, ControlInput
 from abyssal_tide.domain.submarine.hull import Hull
@@ -50,3 +52,15 @@ class TestSubmarineMacchinaAStati:
         assert h.is_destroyed
         h.reset()
         assert h.current == 100
+
+
+class TestWallet:
+    def test_i_crediti_non_vanno_mai_in_negativo(self):
+        w = Wallet(50)
+        assert w.spend(80) is False
+        assert w.credits == 50
+        assert w.spend(50) is True
+        with pytest.raises(ValueError):
+            w.earn(-1)
+        with pytest.raises(ValueError):
+            Wallet(math.nan)

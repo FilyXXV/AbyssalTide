@@ -5,9 +5,34 @@ import math
 from panda3d.core import TransparencyAttrib
 
 from .shading import auto_shader_enabled, set_unlit
-from .three3d import Mat, Obj, box, build_points, cylinder, height_grid, mesh, plane, sphere, std
+from .three3d import (
+    Mat, Obj, basic, box, build_points, cylinder, dodecahedron, height_grid, icosahedron, mesh,
+    octahedron, plane, sphere, std,
+)
 
 PI = math.pi
+
+
+def create_collectible(d):
+    r = d.radius
+    shape = d.shape
+    if shape == 'icosahedron':
+        geo = icosahedron(r)
+    elif shape == 'box':
+        geo = box(r * 1.2, r * 0.7, r * 1.2)
+    elif shape == 'octahedron':
+        geo = octahedron(r)
+    elif shape == 'dodecahedron':
+        geo = dodecahedron(r)
+    elif shape == 'sphere':
+        geo = sphere(r * 0.8, 16, 12)
+    else:  # crystal
+        geo = octahedron(r).scale(0.55, 1.4, 0.55)
+    g = Obj(name=f'loot-{d.kind}')
+    g.add(Obj(geo, Mat(color=d.color, emissive=d.color, ei=0.9, flat=True, metal=0.2)))
+    # Alone additivo: rende visibili gli oggetti nella nebbia senza costose luci dinamiche.
+    g.add(Obj(sphere(r * 1.9, 12, 8), basic(d.color, 0.12, additive=True)))
+    return g
 
 
 def create_seabed(world):

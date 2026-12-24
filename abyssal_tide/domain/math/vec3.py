@@ -20,6 +20,11 @@ class Vec3:
         self.x, self.y, self.z = other.x, other.y, other.z
 
 
+def distance_sq(a, b):
+    """Distanza al quadrato: per confrontare distanze non serve la radice quadrata."""
+    return (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2
+
+
 def clamp(value, lo, hi):
     return min(hi, max(lo, value))
 

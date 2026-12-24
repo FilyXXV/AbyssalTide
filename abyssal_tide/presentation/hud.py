@@ -10,7 +10,7 @@ from ursina import Entity, camera
 from ..domain.descent.zones import format_depth
 from ..domain.interior.stations import STATION_MAP
 from .ui_kit import (
-    ACCENT, DANGER, HEALTH, HULL, INK, MUTED, O2, OK, STRESS, Bar, Toasts, button, label, left_edge, panel,
+    ACCENT, COIN, DANGER, HEALTH, HULL, INK, MUTED, O2, OK, STRESS, Bar, Toasts, button, label, left_edge, panel,
     rgba, right_edge, screen_overlay,
 )
 
@@ -29,6 +29,9 @@ STATION_RESULTS = {
     'empty': 'non hai le risorse necessarie',
     'full': 'non serve adesso',
 }
+
+UNITS = {'ration': ' razione', 'scrap': ' rottame', 'credits': ' crediti'}
+
 
 class Hud:
     def __init__(self, bus, actions):
@@ -72,9 +75,11 @@ class Hud:
 
         # --- In alto a destra --------------------------------------------------------
         xr = right_edge() - 0.44
-        panel(self.root, xr, top, 0.42, 0.05)
-        label(self.root, 'Run', xr + 0.02, top - 0.02, 0.8, MUTED)
-        self.run = label(self.root, '#1', xr + 0.40, top - 0.02, 0.85, INK, origin=(0.5, 0.5))
+        panel(self.root, xr, top, 0.42, 0.1)
+        label(self.root, 'Crediti', xr + 0.02, top - 0.02, 0.8, MUTED)
+        self.credits = label(self.root, '0', xr + 0.40, top - 0.012, 1.3, COIN, origin=(0.5, 0.5), bold=True)
+        label(self.root, 'Run', xr + 0.02, top - 0.065, 0.8, MUTED)
+        self.run = label(self.root, '#1', xr + 0.40, top - 0.065, 0.85, INK, origin=(0.5, 0.5))
 
         # --- Notifiche, pulsanti, suggerimenti -------------------------------------
         self.toasts = Toasts(self.root)
@@ -112,7 +117,7 @@ class Hud:
                  "Ferro-Gliese, che trasformerà l'Ondina in una navicella per tornare sulla Terra.",
               x + 0.05, y - 0.19, 0.82, INK, wrap=105)
         rules = [
-            'Fuori: esplora le Acque Superficiali sotto il Faro.',
+            'Fuori: esplora e raccogli cristalli di credito, razioni e rottami.',
             'Ossigeno: si consuma in immersione e si ricarica solo in superficie, al Faro.',
             'Scafo: sotto la profondità sicura (70 m) la pressione lo danneggia; al Faro si ripara piano piano.',
             'Dentro (tasto I, la plancia): mangia, curati, combatti lo stress e ripara lo scafo.',
@@ -155,6 +160,7 @@ class Hud:
             e['ratio'], f"{round(e['level'])}/{round(e['capacity'])}", e['ratio'] <= 0.25))
         bus.on('oxygen:low', lambda _: self.toast('⚠ Ossigeno basso! Risali in superficie al Faro', 'danger'))
         bus.on('vitals:changed', self.on_vitals)
+        bus.on('wallet:changed', lambda e: setattr(self.credits, 'text', str(math.floor(e['credits']))))
         bus.on('zone:entered', self.on_zone)
         bus.on('pressure:danger', self.on_pressure)
         bus.on('hull:low', lambda _: self.toast('⚠ Scafo critico: ripara al Banco Riparazioni (rottami)', 'warn'))
@@ -162,6 +168,7 @@ class Hud:
             'food': '⚠ Fame: mangia una razione in Cambusa',
             'health': '⚠ Salute bassa: vai in Infermeria',
             'stress': '⚠ Stress da isolamento alto: usa la Postazione Svago'}[e['kind']], 'warn'))
+        bus.on('collectible:collected', self.on_collected)
         bus.on('station:used', self.on_station)
         bus.on('submarine:stateChanged', self.on_sub_state)
         bus.on('game:stateChanged', lambda e: self.show_state(e['to']))
@@ -178,6 +185,12 @@ class Hud:
         z = e['zone']
         self.zone.text = z.name
         self.toast(z.name, 'mission')
+
+    def on_collected(self, e):
+        c, amount = e['collectible'], e['amount']
+        msg = (f'+{amount}{UNITS[c.kind]} · {c.definition.display_name}' if amount > 0
+               else f'{c.definition.display_name}: dispensa piena')
+        self.toast(msg, c.kind)
 
     def on_station(self, e):
         if e['result'] != 'ok':

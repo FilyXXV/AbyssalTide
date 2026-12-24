@@ -3,7 +3,10 @@ from unittest.mock import Mock
 import pytest
 
 from abyssal_tide.application.game_session import GameSession
+from abyssal_tide.core.rng import create_seeded_random
 from abyssal_tide.core.state_machine import IllegalTransitionError
+from abyssal_tide.domain.collectibles.collectible_factory import CollectibleFactory
+from abyssal_tide.domain.economy.wallet import Wallet
 from abyssal_tide.domain.math.vec3 import Vec3
 from abyssal_tide.domain.physics.submarine_body import NO_INPUT, ControlInput
 from tests.helpers import run_for, test_config
@@ -11,17 +14,35 @@ from tests.helpers import run_for, test_config
 DOWN = ControlInput(0, 0, -1)
 
 
-def playing(config=None) -> GameSession:
-    s = GameSession(config or test_config())
+def career(credits=100_000) -> dict:
+    """Crediti con cui far partire una sessione di prova."""
+    return {'credits': credits}
+
+
+def playing(data: dict | None = None, config=None) -> GameSession:
+    s = GameSession(config or test_config(), create_seeded_random(1))
+    if data:
+        prepare(s, data)
     s.start()
     return s
+
+
+def prepare(s: GameSession, data: dict) -> None:
+    s.wallet = Wallet(data['credits'])
+
+
+def place_loot(s: GameSession, kind: str, y: float = -15):
+    p = s.submarine.body.position
+    item = CollectibleFactory(create_seeded_random(2)).create(kind, Vec3(p.x, y, p.z))
+    s.collectibles.append(item)
+    return item
 
 
 class TestCicloRoguelike:
     """GameSession — ciclo roguelike."""
 
     def test_parte_dal_titolo_con_la_run_1_in_superficie(self):
-        s = GameSession(test_config())
+        s = GameSession(test_config(), create_seeded_random(1))
         assert s.state == 'TITLE'
         assert s.run_number == 1
         assert s.zone.index == 1
@@ -42,11 +63,12 @@ class TestCicloRoguelike:
         assert (e['reason'], e['run']) == ('structural', 1)
 
     def test_nuova_partita_si_riparte_da_capo(self):
-        s = playing()
+        s = playing(career(credits=500))
         s.fail_run('mental')
         s.new_run()
         assert s.state == 'PLAYING'
         assert s.run_number == 2
+        assert s.wallet.credits == 0
         assert s.vitals.stress == 0
 
     def test_sotto_la_profondita_sicura_la_pressione_schiaccia_lo_scafo(self):
@@ -77,6 +99,21 @@ class TestCicloRoguelike:
         s.vitals.stress = 99.99
         run_for(lambda dt: s.update(dt, NO_INPUT), 1)
         assert s.failure == 'mental'
+
+class TestFaseEsterna:
+    """GameSession — fase esterna."""
+
+    def test_la_raccolta_fornisce_razioni_rottami_e_crediti(self):
+        s = playing()
+        s.vitals.rations = 0
+        place_loot(s, 'ration', -10)
+        place_loot(s, 'scrap', -14)
+        place_loot(s, 'credits', -18)
+        credits = s.wallet.credits
+        run_for(lambda dt: s.update(dt, DOWN), 4)
+        assert s.vitals.rations == 1
+        assert s.vitals.scrap == 2
+        assert s.wallet.credits - credits == 12
 
 class TestTempo:
     """GameSession — tempo."""

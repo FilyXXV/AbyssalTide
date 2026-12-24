@@ -14,6 +14,8 @@ Nome evento → contenuto del payload (dizionario o dataclass):
  'vitals:changed'             VitalsSnapshot
  'vitals:warning'             {'kind': 'food' | 'health' | 'stress'}
  'submarine:stateChanged'     {'from', 'to'}
+ 'collectible:collected'      {'collectible', 'amount'}
+ 'wallet:changed'             {'credits'}
  'station:used'               {'station', 'result'}
 """
 from dataclasses import dataclass

@@ -61,6 +61,13 @@ class VitalsConfig:
 
 
 @dataclass(frozen=True)
+class SpawnConfig:
+    collectible_count: int = 60
+    margin: float = 6  # distanza minima dai bordi e dalla superficie per gli oggetti generati
+    respawn_sec: float = 45  # tempo dopo cui un oggetto raccolto ricompare
+
+
+@dataclass(frozen=True)
 class OxygenConfig:
     capacity: float = 100
     drain_per_sec: float = 0.55  # in immersione: circa 3 minuti da pieno a vuoto
@@ -75,6 +82,7 @@ class GameConfig:
     submarine: SubmarineConfig = field(default_factory=SubmarineConfig)
     hull: HullConfig = field(default_factory=HullConfig)
     vitals: VitalsConfig = field(default_factory=VitalsConfig)
+    spawn: SpawnConfig = field(default_factory=SpawnConfig)
     oxygen: OxygenConfig = field(default_factory=OxygenConfig)
 
 

@@ -1,13 +1,14 @@
 """Composition Root: l'unico punto in cui si istanziano le implementazioni concrete
 e si collegano i livelli (Dependency Injection manuale, senza framework).
 
-Avvio:  python -m abyssal_tide [--finestra] [--fullscreen]
+Avvio:  python -m abyssal_tide [--seed N]
 """
 import argparse
 import math
 import os
 import runpy
 import sys
+import time as wall_time
 
 from ursina import Entity, Text, Ursina, application, camera, color, invoke, scene, window
 from ursina import time as ursina_time
@@ -15,6 +16,7 @@ from ursina import time as ursina_time
 from .application.game_session import GameSession
 from .config.game_config import DEFAULT_CONFIG
 from .core.game_loop import GameLoop
+from .core.rng import create_seeded_random
 from .domain.physics.submarine_body import NO_INPUT
 from .infrastructure.input.keyboard_input import KeyboardInput
 from .infrastructure.screen import usable_area
@@ -36,6 +38,7 @@ def set_vertical_fov(vertical):
 
 def parse_args(argv):
     p = argparse.ArgumentParser(prog='abyssal_tide', description='Abyssal Tide — videogioco 3D')
+    p.add_argument('--seed', type=int, default=None, help='seme del mondo (stesso seme, stesso mondo)')
     p.add_argument('--fullscreen', action='store_true', help='avvia a schermo intero')
     p.add_argument('--finestra', action='store_true', help='finestra 1280×720 invece che a tutta pagina')
     return p.parse_args(argv)
@@ -43,6 +46,7 @@ def parse_args(argv):
 
 def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    seed = args.seed if args.seed is not None else int(wall_time.time() * 1000) & 0x7FFFFFFF
 
     # Finestra: di base occupa tutta l'area utile dello schermo; --finestra la apre a 1280×720.
     from panda3d.core import AntialiasAttrib, loadPrcFileData
@@ -78,7 +82,7 @@ def main(argv=None):
     camera.clip_plane_near = 0.1
     camera.clip_plane_far = 1000
 
-    session = GameSession(DEFAULT_CONFIG)
+    session = GameSession(DEFAULT_CONFIG, create_seeded_random(seed))
 
     gsg = application.base.win.getGsg()
     print(f"[Abyssal Tide] OpenGL: {gsg.getDriverRenderer()} {gsg.getDriverVersion()} · illuminazione: "
@@ -153,7 +157,7 @@ def main(argv=None):
     Driver()
     # Esposto per i test end-to-end e il debug.
     app.abyssal = {'session': session, 'ocean': ocean,
-                   'hud': hud, 'panels': panels}
+                   'hud': hud, 'panels': panels, 'seed': seed}
     e2e = os.environ.get('ABYSSAL_E2E')
     if e2e:  # solo per i test end-to-end automatici (screenshot)
         runpy.run_path(e2e, init_globals={'APP': app, **app.abyssal})

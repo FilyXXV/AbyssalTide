@@ -1,9 +1,10 @@
 """GameSession: la "partita" vera e propria (livello Application).
 
-Ciclo di gioco: si esplora la zona senza scendere sotto la profondità sicura;
+Ciclo di gioco: si esplora la zona e si raccolgono risorse e crediti;
 dentro il sottomarino ci si prende cura del collaudatore e dello scafo.
 
-Quando lo scafo o il collaudatore cedono la partita finisce e si ricomincia da capo.
+Quando lo scafo o il collaudatore cedono la partita finisce: si ricomincia da capo,
+senza crediti né scorte.
 
 La presentazione (HUD, pannelli, grafica) legge gli attributi di questa classe e
 ascolta gli eventi pubblicati su self.events (Observer).
@@ -11,10 +12,14 @@ ascolta gli eventi pubblicati su self.events (Observer).
 
 from ..config.game_config import DEFAULT_CONFIG
 from ..core.event_bus import EventBus
+from ..core.rng import math_random
 from ..core.state_machine import IllegalTransitionError, StateMachine
-from ..domain.descent.zones import ZONES, real_depth_km
+from ..domain.collectibles.collectible_factory import CollectibleFactory
+from ..domain.descent.zones import ZONES, js_round, real_depth_km
+from ..domain.economy.wallet import Wallet
 from ..domain.game.game_states import GAME_STATES, GAME_TRANSITIONS, INTERIOR, PAUSED, PLAYING, RUN_OVER, TITLE
 from ..domain.math.vec3 import Vec3
+from ..domain.physics.collision import find_overlapping
 from ..domain.physics.submarine_body import NO_INPUT
 from ..domain.submarine.submarine import Submarine
 from ..domain.vitals.crew_vitals import CrewVitals
@@ -27,10 +32,13 @@ ACTIVE_STATES = (PLAYING, INTERIOR)
 
 class GameSession:
 
-    def __init__(self, config=DEFAULT_CONFIG):
+    def __init__(self, config=DEFAULT_CONFIG, rng=math_random):
         self.config = config
+        self.rng = rng
         self.events = EventBus()
         self.zone = ZONES[0]
+        self.factory = CollectibleFactory(rng)
+        self.collectibles = []
         self.run_number = 0
         self.failure = None  # causa dell'ultima partita persa
         self.input = NO_INPUT
@@ -132,6 +140,11 @@ class GameSession:
         self.apply_pressure(dt)
         self.apply_oxygen_sources(dt)
 
+        for c in self.collectibles:
+            c.tick(dt)
+        if sub.is_diving:
+            self.collect_overlapping()
+
         self.emit_vitals()
         self.check_failure()
 
@@ -144,9 +157,10 @@ class GameSession:
     # ---------------------------------------------------------- funzioni di supporto
 
     def begin_run(self):
-        """Prepara una nuova partita: nuovo equipaggio e nuovo sottomarino."""
+        """Prepara una nuova partita: nuovo equipaggio, nuovo sottomarino, portafoglio vuoto."""
         self.run_number += 1
         self.run_seconds = 0.0
+        self.wallet = Wallet()
         c = self.config
         self.vitals = CrewVitals(c.vitals)
         self.last_damage = 'hit'
@@ -164,6 +178,12 @@ class GameSession:
         self.oxygen.refill()
         for key in self.warnings:
             self.warnings[key] = False
+        self.populate_zone()
+
+    def populate_zone(self):
+        """Riempie la zona corrente di oggetti."""
+        zone = self.zone
+        self.collectibles = self.factory.create_field(self.config.world, self.config.spawn, zone.loot_weights)
 
     def advance_time(self, dt):
         """Fa scorrere il tempo: fame, stress e ossigeno."""
@@ -196,6 +216,22 @@ class GameSession:
             self.pressure_danger = danger
             self.events.emit('pressure:danger', {'active': danger, 'safe_depth': h.safe_depth})
 
+    def collect_overlapping(self):
+        """Raccoglie gli oggetti che toccano il sottomarino."""
+        body = self.submarine.body
+        for item in find_overlapping(body.position, body.radius, self.collectibles):
+            if not item.collect(self.config.spawn.respawn_sec):
+                continue
+            amount = item.definition.amount
+            if item.kind == 'ration':
+                amount = self.vitals.add_rations(int(amount))
+            elif item.kind == 'scrap':
+                self.vitals.add_scrap(int(amount))
+            elif item.kind == 'credits':
+                amount = js_round(amount * self.zone.credit_scale)
+                self.earn(amount)
+            self.events.emit('collectible:collected', {'collectible': item, 'amount': amount})
+
     def check_failure(self):
         """Controlla se la run è persa (scafo distrutto o equipaggio al collasso)."""
         if self.fsm.state not in ACTIVE_STATES:
@@ -208,6 +244,12 @@ class GameSession:
             self.fail_run('oxygen')
         elif collapse:
             self.fail_run(collapse)
+
+    def earn(self, amount):
+        if amount <= 0:
+            return
+        self.wallet.earn(amount)
+        self.emit_wallet()
 
     def emit_vitals(self):
         """Pubblica lo stato di scafo, ossigeno ed equipaggio (e gli avvisi quando qualcosa scende)."""
@@ -232,7 +274,11 @@ class GameSession:
                 self.events.emit('vitals:warning', {'kind': kind})
             self.warnings[kind] = triggered
 
+    def emit_wallet(self):
+        self.events.emit('wallet:changed', {'credits': self.wallet.credits})
+
     def publish_snapshot(self):
         """Manda tutti i valori all'interfaccia (all'inizio di una run)."""
         self.emit_vitals()
+        self.emit_wallet()
         self.events.emit('zone:entered', {'zone': self.zone})

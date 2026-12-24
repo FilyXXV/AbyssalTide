@@ -1,6 +1,6 @@
 """Zone dell'oceano di Gliese 1214 b (data-driven).
 
-Ogni zona descrive un pezzo di oceano: profondità e colori.
+Ogni zona descrive un pezzo di oceano: profondità, risorse e colori.
 Per ora c'è una sola zona, le Acque Superficiali sotto il Faro di collaudo.
 """
 import math
@@ -23,14 +23,21 @@ class ZoneDefinition:
     description: str
     start_km: float       # profondità reale (km) all'inizio della zona
     end_km: float         # ... e alla fine
+    credit_scale: float   # moltiplicatore dei crediti
+    loot_weights: dict = field(hash=False)  # probabilità relative di ogni tipo di risorsa
     palette: ZonePalette = field(hash=False)
+
+
+def weights(ration, scrap, credits):
+    """Probabilità relative delle risorse di una zona."""
+    return {'ration': ration, 'scrap': scrap, 'credits': credits}
 
 
 ZONES = (
     ZoneDefinition(
         1, 'Acque Superficiali',
         'Un oceano caldo e denso sotto un cielo viola. Il Faro di collaudo galleggia in superficie.',
-        0, 0.11,
+        0, 0.11, 1, weights(30, 30, 40),
         ZonePalette(0x1F7FA6, 0x0A2F4A, 0x3A6B6A, 0x5CFFD8)),
 )
 

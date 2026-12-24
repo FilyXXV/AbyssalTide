@@ -19,6 +19,7 @@ class Panels:
         self.open_station = None
         self.root = None
         refresh = lambda *_: invoke(self.render, delay=0.01) if self.open_station else None  # noqa: E731
+        bus.on('wallet:changed', refresh)
         bus.on('station:used', refresh)
         bus.on('game:stateChanged', lambda e: self.show_menu() if e['to'] == 'INTERIOR' else self.hide())
         self.tick()
@@ -56,7 +57,8 @@ class Panels:
         w, h = 0.86, 0.6
         x, y = -w / 2, h / 2
         panel(self.root, x, y, w, h, CARD)
-        label(self.root, "Plancia dell'Ondina", x + 0.04, y - 0.03, 0.8, ACCENT)
+        label(self.root, f"Plancia dell'Ondina · Crediti disponibili: {math.floor(self.session.wallet.credits)}",
+              x + 0.04, y - 0.03, 0.8, ACCENT)
         label(self.root, 'Scegli un terminale', x + 0.04, y - 0.07, 1.7, INK, bold=True)
         columns = {'management': ('Gestione', 0)}
         for kind, (title, cx) in columns.items():
@@ -79,7 +81,8 @@ class Panels:
         x, y = -w / 2, h / 2
         panel(self.root, x, y, w, h, CARD)
         station = STATION_MAP[sid]
-        label(self.root, "Terminale dell'Ondina", x + 0.04, y - 0.03, 0.8, ACCENT)
+        label(self.root, f"Terminale dell'Ondina · Crediti disponibili: {math.floor(self.session.wallet.credits)}",
+              x + 0.04, y - 0.03, 0.8, ACCENT)
         label(self.root, station.name, x + 0.04, y - 0.07, 1.7, INK, bold=True)
         self.management(sid, x + 0.04, y - 0.16)
         button(self.root, 'Indietro (Esc)', 0, y - h + 0.05, 0.24, 0.05, self.close, col=rgba(0x3A4A55))

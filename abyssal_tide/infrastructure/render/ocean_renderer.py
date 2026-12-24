@@ -1,16 +1,18 @@
 """Adapter di presentazione 3D della fase esterna (livello Infrastructure).
 
-Legge lo stato della GameSession e lo traduce in una scena 3D: cielo, superficie del mare,
-fondale con le rovine della colonia, il Faro e il sottomarino.
+Legge lo stato della GameSession e lo traduce in una scena 3D; i modelli di risorse,
+e nemici vengono creati e rimossi sincronizzandosi con il dominio
+(così il cambio di zona non richiede notifiche esplicite).
 """
 import math
 import random
 
 from panda3d.core import Fog, PerspectiveLens, Spotlight
 
+from ...core.rng import create_seeded_random
 from ...domain.math.vec3 import clamp
 from .meshes import (
-    create_beacon, create_colony_ruins, create_marine_snow,
+    create_beacon, create_collectible, create_colony_ruins, create_marine_snow,
     create_seabed, create_water_surface,
 )
 from .models import create_submarine
@@ -57,16 +59,17 @@ class OceanRenderer:
         self.spot_np.lookAt(*to_world((0, -0.5, -20)))
         self.root.setLight(self.spot_np)
 
-        rand = random.Random(42)
+        rand = create_seeded_random(42)
         seabed = create_seabed(world)
         self.seabed = seabed
         self.water = create_water_surface(world)
-        for o in (seabed, self.water, create_colony_ruins(world, rand.random)):
+        for o in (seabed, self.water, create_colony_ruins(world, rand.next)):
             o.attach_to(self.root)
         self.beacon, self.lamp = create_beacon(world)
         self.beacon.attach_to(self.root)
-        self.snow = create_marine_snow(world, 2500, rand.random)
+        self.snow = create_marine_snow(world, 2500, rand.next)
         self.snow.attach_to(self.root)
+        self.collectibles = {}
         self.time = 0.0
         self.camera_ready = False
         self.zone_index = -1
@@ -107,9 +110,34 @@ class OceanRenderer:
             p.rot(0, 0, sub.spin[i])
         sub.beacon.np.setColorScale(*((3, 3, 3, 1) if math.sin(self.time * 5) > 0.6 else (0.5, 0.5, 0.5, 1)))
 
+        self.sync_collectibles(session)
         self.update_camera(session, frame_dt)
         self.update_atmosphere(session)
         self.lamp.np.setColorScale(1.2 + 0.4 * math.sin(self.time * 4), 1, 1, 1)
+
+    # ------------------------------------------------------- sincronizzazione
+
+    def sync_collectibles(self, session):
+        present = set()
+        for c in session.collectibles:
+            present.add(c.id)
+            obj = self.collectibles.get(c.id)
+            if obj is None:
+                obj = create_collectible(c.definition)
+                obj.attach_to(self.root)
+                self.collectibles[c.id] = obj
+            obj.visible = c.active
+            if not c.active:
+                continue
+            obj.set_transform((c.position.x, c.position.y + math.sin(self.time * 1.5 + c.id) * 0.4, c.position.z),
+                              (0, self.time * 0.7 + c.id, 0))
+        self.prune(self.collectibles, present)
+
+    def prune(self, objs, present):
+        """Rimuove dalla scena gli oggetti che nel dominio non esistono più."""
+        for oid in list(objs):
+            if oid not in present:
+                objs.pop(oid).remove()
 
     # ------------------------------------------------------------ atmosfera
 

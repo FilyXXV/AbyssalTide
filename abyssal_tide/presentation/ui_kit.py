@@ -31,6 +31,7 @@ PANEL = rgba(0x041624, 0.72)
 CARD = rgba(0x041624, 0.95)
 LINE = rgba(0x8FD6FF, 0.25)
 ACCENT = rgba(0xFFB703)
+COIN = rgba(0xFFD166)
 O2 = rgba(0x5CD6FF)
 HULL = rgba(0xFFB703)
 DANGER = rgba(0xFF5D73)
@@ -41,6 +42,7 @@ DISABLED = rgba(0x3A4A55)
 BAR_BG = rgba(0xFFFFFF, 0.08)
 
 TOAST_COLORS = {
+    'credits': 0x7FE7FF, 'ration': 0x5CFFB0, 'scrap': 0xFFA94D,
     'mission': 0xFF5D73, 'ok': 0x5CFFB0, 'warn': 0xFFB703, 'danger': 0xFF5D73,
 }
 

@@ -2,15 +2,18 @@
 
 SURFACED  in superficie al Faro: lo scafo si ripara lentamente
 DIVING    in immersione: si raccoglie, si scende
+EJECTED   è stata lanciata la capsula di emergenza: la run è finita
 """
 from ...core.state_machine import State
 
 SURFACED = 'SURFACED'
 DIVING = 'DIVING'
+EJECTED = 'EJECTED'
 
 SUBMARINE_TRANSITIONS = {
-    SURFACED: (DIVING,),
-    DIVING: (SURFACED,),
+    SURFACED: (DIVING, EJECTED),
+    DIVING: (SURFACED, EJECTED),
+    EJECTED: (),
 }
 
 
@@ -43,7 +46,13 @@ class DivingState(State):
         return None
 
 
+class EjectedState(State):
+    """Stato finale: il sottomarino non risponde più ai comandi."""
+    name = EJECTED
+
+
 SUBMARINE_STATES = {
     SURFACED: SurfacedState(),
     DIVING: DivingState(),
+    EJECTED: EjectedState(),
 }

@@ -93,7 +93,10 @@ class Hud:
         self.screens = {}
         self.build_title()
         self.build_pause()
-        self.build_run_over()
+        self.runover_body = self.build_summary_screen(
+            'RUN_OVER', 'Capsula di emergenza lanciata', 'Le correnti ti riportano in superficie',
+            'Hai perso la profondità raggiunta, ma conservi i crediti guadagnati. Riprova!',
+            'Nuova immersione (Invio)')
 
         self.subscribe(bus)
 
@@ -121,7 +124,8 @@ class Hud:
             'Ossigeno: si consuma in immersione e si ricarica solo in superficie, al Faro.',
             'Scafo: sotto la profondità sicura (70 m) la pressione lo danneggia; al Faro si ripara piano piano.',
             'Dentro (tasto I, la plancia): mangia, curati, combatti lo stress e ripara lo scafo.',
-            'Se lo scafo o il collaudatore crollano la partita finisce e si ricomincia da capo.',
+            'Se lo scafo o il collaudatore crollano, la capsula ti riporta in superficie: perdi la discesa, tieni '
+            'i crediti.',
         ]
         yy = y - 0.33
         for r in rules:
@@ -132,15 +136,19 @@ class Hud:
     def build_pause(self):
         s, x, y = self.card('PAUSED', 0.62, 0.3)
         label(s, 'Pausa', 0, y - 0.04, 2.0, INK, origin=(0, 0.5), bold=True)
+        label(s, 'I crediti restano finché il gioco è aperto.', 0, y - 0.12, 0.8, MUTED, origin=(0, 0.5))
         button(s, 'Riprendi (P)', -0.14, y - 0.22, 0.24, 0.055, self.actions['resume'])
         button(s, 'Esci dal gioco', 0.14, y - 0.22, 0.24, 0.055, self.actions['quit'], col=rgba(0x3A4A55))
 
-    def build_run_over(self):
-        s, x, y = self.card('RUN_OVER', 0.86, 0.36)
-        label(s, 'Partita finita', 0, y - 0.04, 2.0, INK, origin=(0, 0.5), bold=True)
-        self.run_over_cause = label(s, '', 0, y - 0.14, 0.85, DANGER, origin=(0, 0.5), bold=True)
-        self.run_over_info = label(s, '', 0, y - 0.19, 0.8, MUTED, origin=(0, 0.5))
-        button(s, 'Nuova partita (Invio)', 0, y - 0.29, 0.36, 0.055, self.actions['new_run'])
+    def build_summary_screen(self, name, kicker, title, note, action):
+        s, x, y = self.card(name, 0.86, 0.62)
+        label(s, kicker, 0, y - 0.04, 0.85, ACCENT, origin=(0, 0.5))
+        label(s, title, 0, y - 0.08, 1.7, INK, origin=(0, 0.5), bold=True)
+        body = Entity(parent=s, z=-0.01)
+        label(s, note, x + 0.05, y - 0.46, 0.75, MUTED, wrap=90)
+        button(s, action, 0, y - 0.56, 0.36, 0.055, self.actions['new_run'])
+        s.body_origin = (x + 0.05, y - 0.16)
+        return body
 
     def show_state(self, state):
         self.state = state
@@ -172,7 +180,7 @@ class Hud:
         bus.on('station:used', self.on_station)
         bus.on('submarine:stateChanged', self.on_sub_state)
         bus.on('game:stateChanged', lambda e: self.show_state(e['to']))
-        bus.on('run:failed', self.on_run_failed)
+        bus.on('run:failed', lambda s: self.show_summary(self.runover_body, s))
         bus.on('run:started', self.on_run_started)
 
     def on_vitals(self, v):
@@ -204,16 +212,12 @@ class Hud:
 
     def on_sub_state(self, e):
         to = e['to']
-        self.sub_state.text = {'SURFACED': 'IN SUPERFICIE · Faro di collaudo', 'DIVING': 'IN IMMERSIONE'}[to]
-        self.sub_state.color = {'SURFACED': OK, 'DIVING': O2}[to]
+        self.sub_state.text = {'SURFACED': 'IN SUPERFICIE · Faro di collaudo', 'DIVING': 'IN IMMERSIONE'}.get(
+            to, 'CAPSULA LANCIATA')
+        self.sub_state.color = {'SURFACED': OK, 'DIVING': O2}.get(to, DANGER)
 
     def on_run_started(self, e):
         self.toast(f"Run #{e['run']}: immersione iniziata", 'mission')
-
-    def on_run_failed(self, e):
-        seconds = round(e['duration_sec'])
-        self.run_over_cause.text = OUTCOMES[e['reason']]
-        self.run_over_info.text = f"Partita {e['run']} · sei rimasto in mare {seconds // 60} min {seconds % 60} s"
 
     # ---------------------------------------------------------------- frame
 
@@ -224,6 +228,23 @@ class Hud:
         self.last_frame = key
         self.depth.text = format_depth(s.depth_km)
         self.run.text = f'#{s.run_number}'
+
+    def show_summary(self, body, s):
+        for c in list(body.children):
+            c.enabled = False
+        screen = body.parent
+        x, y = screen.body_origin
+        minutes = math.floor(s.duration_sec / 60)
+        seconds = f'{math.floor(s.duration_sec % 60):02d}'
+        label(body, OUTCOMES[s.outcome], x, y, 0.85, DANGER, wrap=90, bold=True)
+        rows = [('Run', f'#{s.run}'), ('Profondità massima', format_depth(s.max_depth_km)),
+                ('Crediti guadagnati (conservati)', str(round(s.credits_earned))),
+                ('Durata', f'{minutes}:{seconds}')]
+        yy = y - 0.07
+        for k, v in rows:
+            label(body, k, x, yy, 0.8, MUTED)
+            label(body, v, x + 0.76, yy, 0.8, INK, origin=(0.5, 0.5), bold=True)
+            yy -= 0.037
 
     def toast(self, message, kind):
         self.toasts.push(message, kind)

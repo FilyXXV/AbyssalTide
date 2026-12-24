@@ -4,6 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 from abyssal_tide.config.game_config import DEFAULT_CONFIG
+from abyssal_tide.core.state_machine import IllegalTransitionError
 from abyssal_tide.domain.economy.wallet import Wallet
 from abyssal_tide.domain.math.vec3 import Vec3
 from abyssal_tide.domain.physics.submarine_body import NO_INPUT, ControlInput
@@ -43,6 +44,17 @@ class TestSubmarineMacchinaAStati:
         sub.hull.damage(30)
         run_for(lambda dt: sub.update(NO_INPUT, dt), 2)
         assert sub.hull.current == pytest.approx(70 + HULL.surface_repair_per_sec * 2, abs=0.5)
+
+    def test_eject_lancia_la_capsula_stato_terminale_comandi_ignorati(self):
+        sub, *_ = make(-30)
+        sub.eject()
+        assert sub.is_ejected
+        y = sub.body.position.y
+        run_for(lambda dt: sub.update(DOWN, dt), 1)
+        assert sub.body.position.y == y
+        sub.eject()  # idempotente
+        with pytest.raises(IllegalTransitionError):
+            sub.fsm.transition('DIVING')
 
     def test_danno_e_riparazione_restano_nei_limiti(self):
         h = Hull(100)

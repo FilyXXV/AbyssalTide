@@ -1,7 +1,7 @@
 from ...core.state_machine import StateMachine
 from ..physics.submarine_body import NO_INPUT, SubmarineBody
 from .hull import Hull
-from .submarine_states import DIVING, SUBMARINE_STATES, SUBMARINE_TRANSITIONS, SURFACED
+from .submarine_states import DIVING, EJECTED, SUBMARINE_STATES, SUBMARINE_TRANSITIONS, SURFACED
 
 
 class Submarine:
@@ -34,9 +34,18 @@ class Submarine:
         """Si raccoglie e si spara solo in immersione."""
         return self.fsm.is_(DIVING)
 
+    @property
+    def is_ejected(self):
+        return self.fsm.is_(EJECTED)
+
     def update(self, inp, dt):
         self.input = inp
         self.fsm.update(dt)
+
+    def eject(self):
+        """Lancia la capsula di emergenza (fine della run)."""
+        if not self.fsm.is_(EJECTED):
+            self.fsm.transition(EJECTED)
 
     def notify_surfaced(self):
         if self.on_surfaced:

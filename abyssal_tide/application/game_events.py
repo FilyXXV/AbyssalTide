@@ -4,7 +4,7 @@ Nome evento → contenuto del payload (dizionario o dataclass):
 
  'game:stateChanged'          {'from', 'to'}
  'run:started'                {'run'}
- 'run:failed'                 {'run', 'reason', 'duration_sec'}
+ 'run:failed'                 RunSummary
  'zone:entered'               {'zone': ZoneDefinition}
  'oxygen:changed'             {'level', 'capacity', 'ratio'}
  'oxygen:low'                 {'ratio'}
@@ -17,8 +17,32 @@ Nome evento → contenuto del payload (dizionario o dataclass):
  'collectible:collected'      {'collectible', 'amount'}
  'wallet:changed'             {'credits'}
  'station:used'               {'station', 'result'}
+ 'progress:changed'           {}   (qualcosa di permanente è cambiato)
 """
 from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class RunSummary:
+    outcome: str  # la causa: 'structural' | 'pressure' | 'health' | 'mental' | 'oxygen'
+    run: int
+    max_depth_km: float
+    credits_earned: float
+    duration_sec: float
+
+
+@dataclass
+class MetaStats:
+    """Statistiche di tutte le partite."""
+    runs: int = 0
+    play_time_sec: float = 0.0
+
+
+@dataclass
+class RunStats:
+    """Statistiche della run corrente."""
+    credits_earned: float = 0.0
+    duration_sec: float = 0.0
+
 
 @dataclass(frozen=True)
 class VitalsSnapshot:

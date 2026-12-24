@@ -3,8 +3,8 @@
 Ciclo di gioco: si esplora la zona e si raccolgono risorse e crediti;
 dentro il sottomarino ci si prende cura del collaudatore e dello scafo.
 
-Quando lo scafo o il collaudatore cedono la partita finisce: si ricomincia da capo,
-senza crediti né scorte.
+Restano tra una run e l'altra: i crediti.
+Si perdono a fine run: vitali, ossigeno, scorte.
 
 La presentazione (HUD, pannelli, grafica) legge gli attributi di questa classe e
 ascolta gli eventi pubblicati su self.events (Observer).
@@ -24,7 +24,7 @@ from ..domain.physics.submarine_body import NO_INPUT
 from ..domain.submarine.submarine import Submarine
 from ..domain.vitals.crew_vitals import CrewVitals
 from ..domain.vitals.oxygen_tank import OxygenTank
-from .game_events import VitalsSnapshot
+from .game_events import MetaStats, RunStats, RunSummary, VitalsSnapshot
 
 # Stati in cui la partita "sta andando" (si può mettere in pausa o fallire).
 ACTIVE_STATES = (PLAYING, INTERIOR)
@@ -36,11 +36,18 @@ class GameSession:
         self.config = config
         self.rng = rng
         self.events = EventBus()
+        self.wallet = Wallet()
         self.zone = ZONES[0]
+
+        # dati permanenti (restano da una run all'altra)
+        self.meta_stats = MetaStats()
         self.factory = CollectibleFactory(rng)
+
+        # dati della run corrente
         self.collectibles = []
         self.run_number = 0
-        self.failure = None  # causa dell'ultima partita persa
+        self.run_stats = RunStats()
+        self.last_run_summary = None
         self.input = NO_INPUT
         self.warnings = {'hull': False, 'food': False, 'health': False, 'stress': False, 'oxygen': False}
         self.paused_from = PLAYING
@@ -126,9 +133,12 @@ class GameSession:
     def fail_run(self, reason):
         if self.fsm.state not in ACTIVE_STATES:
             return
-        self.failure = reason
+        self.submarine.eject()
+        self.meta_stats.runs += 1
+        self.last_run_summary = self.make_summary(reason)
         self.fsm.transition(RUN_OVER)
-        self.events.emit('run:failed', {'run': self.run_number, 'reason': reason, 'duration_sec': self.run_seconds})
+        self.events.emit('run:failed', self.last_run_summary)
+        self.events.emit('progress:changed', {})
 
     # ---------------------------------------------------------- simulazione (chiamata dagli stati)
 
@@ -157,10 +167,9 @@ class GameSession:
     # ---------------------------------------------------------- funzioni di supporto
 
     def begin_run(self):
-        """Prepara una nuova partita: nuovo equipaggio, nuovo sottomarino, portafoglio vuoto."""
-        self.run_number += 1
-        self.run_seconds = 0.0
-        self.wallet = Wallet()
+        """Prepara una nuova run: nuovo equipaggio e nuovo sottomarino."""
+        self.run_number = self.meta_stats.runs + 1
+        self.run_stats = RunStats()
         c = self.config
         self.vitals = CrewVitals(c.vitals)
         self.last_damage = 'hit'
@@ -187,7 +196,8 @@ class GameSession:
 
     def advance_time(self, dt):
         """Fa scorrere il tempo: fame, stress e ossigeno."""
-        self.run_seconds += dt
+        self.run_stats.duration_sec += dt
+        self.meta_stats.play_time_sec += dt
         self.vitals.tick(dt)
         self.oxygen.drain(dt)
         if self.oxygen.is_depleted:
@@ -209,7 +219,7 @@ class GameSession:
         """Sotto la profondità sicura la pressione schiaccia lo scafo, tanto più quanto si scende."""
         h = self.config.hull
         excess = self.submarine.body.depth - h.safe_depth
-        if excess > 0:
+        if excess > 0 and not self.submarine.is_ejected:
             self.damage_hull(excess * h.pressure_damage_per_meter * dt, 'pressure')
         danger = excess > 0
         if danger != self.pressure_danger:
@@ -245,11 +255,22 @@ class GameSession:
         elif collapse:
             self.fail_run(collapse)
 
+    def make_summary(self, outcome):
+        return RunSummary(
+            outcome=outcome,
+            run=self.run_number,
+            max_depth_km=max(self.depth_km, self.zone.start_km),
+            credits_earned=self.run_stats.credits_earned,
+            duration_sec=self.run_stats.duration_sec,
+        )
+
     def earn(self, amount):
         if amount <= 0:
             return
         self.wallet.earn(amount)
+        self.run_stats.credits_earned += amount
         self.emit_wallet()
+        self.events.emit('progress:changed', {})
 
     def emit_vitals(self):
         """Pubblica lo stato di scafo, ossigeno ed equipaggio (e gli avvisi quando qualcosa scende)."""

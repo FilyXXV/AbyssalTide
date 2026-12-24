@@ -103,6 +103,7 @@ class OceanRenderer:
             self.camera_ready = False
 
         sub = self.sub
+        sub.root.visible = not session.submarine.is_ejected
         sub.root.set_transform((body.position.x, body.position.y, body.position.z),
                                (clamp(body.velocity.y * 0.06, -0.4, 0.4), body.heading, 0), 'YXZ')
         for i, p in enumerate(sub.propellers):

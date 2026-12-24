@@ -4,7 +4,7 @@ TITLE     schermata iniziale
 PLAYING   fase esterna: si guida, si esplora, si raccoglie
 INTERIOR  fase interna, alla plancia (il tempo e i parametri vitali scorrono)
 PAUSED    tutto fermo
-RUN_OVER  lo scafo o il collaudatore hanno ceduto: partita finita
+RUN_OVER  la capsula di emergenza ha riportato il collaudatore in superficie
 """
 from ...core.state_machine import SimpleState, State
 
